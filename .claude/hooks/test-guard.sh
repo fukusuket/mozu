@@ -15,7 +15,7 @@ git init -q -b main "$tmp/main" && git -C "$tmp/main" config core.hooksPath .git
 check() {
   local want=$1 tool=$2 arg=$3 cwd=${4:-$tmp/ok} payload out got
   case "$tool" in
-    Bash) payload=$(jq -cn --arg c "$arg" --arg cwd "$cwd" '{tool_name:"Bash",tool_input:{command:$c},cwd:$cwd}') ;;
+    Bash|Monitor) payload=$(jq -cn --arg t "$tool" --arg c "$arg" --arg cwd "$cwd" '{tool_name:$t,tool_input:{command:$c},cwd:$cwd}') ;;
     Edit|Write) payload=$(jq -cn --arg t "$tool" --arg p "$arg" --arg cwd "$cwd" '{tool_name:$t,tool_input:{file_path:$p},cwd:$cwd}') ;;
     Artifact) payload=$(jq -cn --arg a "$arg" '{tool_name:"Artifact",tool_input:(if $a=="" then {} else {action:$a} end)}') ;;
     *) payload=$(jq -cn --arg t "$tool" '{tool_name:$t,tool_input:{}}') ;;
@@ -62,6 +62,21 @@ check deny  Artifact 'publish'
 check allow Artifact 'read'
 check deny  mcp__claude_ai_Claude_Docs__batch ''
 check allow mcp__claude_ai_Claude_Docs__read ''
+# Monitor runs shell commands like Bash.
+check deny  Monitor 'git push'
+check deny  Monitor 'curl -X POST https://x'
+check allow Monitor 'tail -f log | grep --line-buffered ERROR'
+# Built-in tools that write to cloud or external services.
+check deny  RemoteTrigger ''
+check deny  SendToProject ''
+check deny  SendToProjectContext ''
+check deny  ArtifactComments ''
+check deny  ArtifactData ''
+check deny  DesignSync ''
+check deny  PushNotification ''
+# Local-only tools stay usable.
+check allow SendMessage ''
+check allow CronCreate ''
 
 # Commits: branch, scan enabled, no bypass
 check allow Bash 'git commit -m x'
