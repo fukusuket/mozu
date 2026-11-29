@@ -31,7 +31,14 @@
       "Read(~/.netrc)",
       "Read(~/.docker/config.json)",
       "Read(**/.env)",
-      "Read(**/.env.*)"
+      "Read(**/.env.*)",
+      "RemoteTrigger",
+      "SendToProject",
+      "SendToProjectContext",
+      "ArtifactComments",
+      "ArtifactData",
+      "DesignSync",
+      "PushNotification"
     ]
   },
   "sandbox": {
@@ -72,7 +79,18 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Edit|Write|NotebookEdit|Artifact|mcp__.*",
+        "matcher": "Bash|Monitor|Edit|Write|NotebookEdit|Artifact|RemoteTrigger|SendToProject|SendToProjectContext|ArtifactComments|ArtifactData|DesignSync|PushNotification|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.sh"
+          }
+        ]
+      }
+    ],
+    "PreSkillShellCommand": [
+      {
+        "matcher": "Bash",
         "hooks": [
           {
             "type": "command",

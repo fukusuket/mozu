@@ -21,7 +21,7 @@ protected='(^|/|[[:space:]"'"'"'])(\.claude/|AGENTS\.md|CLAUDE\.md|\.github/|\.g
 protected_msg="Changes to agent, CI or security config (.claude/, AGENTS.md, CLAUDE.md, .github/, .githooks/, deny.toml, .gitleaks.toml) need human confirmation (ADR 0007 P6)."
 
 case "$tool" in
-  Bash)
+  Bash|Monitor)
     cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // ""')
     # Ignore quoted text (commit messages, echo) unless it is a script run via `sh -c`/`eval`.
     scan="$cmd"
@@ -76,6 +76,9 @@ case "$tool" in
       read|list|open|quickstart) ;;
       *) deny "Publishing or changing artifacts is an internet write and human-only." ;;
     esac
+    ;;
+  RemoteTrigger|SendToProject|SendToProjectContext|ArtifactComments|ArtifactData|DesignSync|PushNotification)
+    deny "$tool writes to an external or cloud service and is human-only."
     ;;
   mcp__*)
     if printf '%s' "$tool" | grep -Eiq '(create|update|delete|batch|send|publish|post|upload|write|edit|comment|share|move|copy|reply|draft|label|archive)'; then
