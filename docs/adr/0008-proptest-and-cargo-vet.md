@@ -1,6 +1,6 @@
 # ADR 0008: First dependency — `proptest` (dev) and `cargo-vet`
 
-Status: accepted (2026-10-04, approved by the maintainer)
+Status: accepted (2026-10-04, approved by the maintainer); `cargo-vet` part superseded by [ADR 0029](0029-drop-cargo-vet.md)
 
 ## Context
 `NtfsName` must round-trip *any* `u16` sequence (unpaired surrogates included), and `.claude/rules/rust.md` requires property tests that arbitrary bytes never make a parser panic. Table tests cannot cover that input space. This is the workspace's first dependency, which also triggers ADR 0007 P5 (`cargo-vet` from the first dependency).
