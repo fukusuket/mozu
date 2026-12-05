@@ -61,9 +61,10 @@ $meta.files | ForEach-Object { "{0}: meta {1}, file {2}" -f $_.name, $_.size, (G
 
 ## 4. Baseline
 
-Build one from a [VanillaWindowsReference](https://github.com/AndrewRathbun/VanillaWindowsReference) CSV of the same Windows edition (client vs Server), as close to the host's build as available:
+Build one from a clean host of the same Windows edition (client vs Server), as close to the host's build as available: its `mozu collect` zip (or raw `$MFT`), or a [VanillaWindowsReference](https://github.com/AndrewRathbun/VanillaWindowsReference) CSV:
 
 ```sh
+target/release/mozu baseline build --mft <clean.zip> -o win11.fst
 target/release/mozu baseline build --vwr <vwr.csv> -o win11.fst
 ```
 

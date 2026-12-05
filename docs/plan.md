@@ -289,7 +289,7 @@ Track A: input
   - Out of scope: detection on ranges, extent offsets in outputs.
 
 Track B: baseline
-- [ ] **P4-3 Baseline from a clean `$MFT`** (`baseline`, `cli`; ADR 0027, ADR 0028; after ADR P4-0b and P4-1)
+- [x] **P4-3 Baseline from a clean `$MFT`** (`baseline`, `cli`; ADR 0027, ADR 0028; after ADR P4-0b and P4-1)
   - Done when: `mozu baseline build --mft <$MFT | collection> -o <file>` builds a baseline from in-use file paths with the same normalization as analysis; output byte-identical across runs; the file header of ADR P4-0a is written and read (old header-less files refused with a message); `--vwr` keeps working and writes the same header, inferred from the CSV's paths (ADR P4-0b); no other new flag.
   - Out of scope: `auto` selection, release packaging.
 - [ ] **P4-4 Normalization for updated images** (`baseline`; viewer-review.md R-1)

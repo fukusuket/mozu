@@ -76,15 +76,17 @@ Rules that cannot match are skipped and listed with the reason in `*.skipped-rul
 
 ## U7 Own baseline
 
-Export a clean install of the same edition with VanillaWindowsReference. The CSV needs a `FullName` column; only `C:\` entries are used.
+Collect a clean, updated host of the same edition with `mozu collect` and build from its in-use files, or export one with VanillaWindowsReference (a `FullName` column; only `C:\` entries are used).
 
 ```sh
+mozu baseline build --mft golden.zip -o golden.fst      # or a raw $MFT
 mozu baseline build --vwr golden-image.csv -o golden.fst
-mozu analyze -i '$MFT' --baseline golden.fst -o report.html
+mozu analyze -i PC-042.zip --baseline golden.fst -o report.html
 ```
 
 Keep in mind:
-- The `.fst` stores no edition or build. The report shows its filename; the edition warning is a folder-based check, not a build match.
+- The `.fst` records the edition, build, UBR and language read from the input's folders ([ADR 0028](adr/0028-host-build-and-language-from-mft.md)); the build fails when one is missing. The report shows its filename; the edition warning is a folder-based check, not a build match.
+- Files built by an older mozu are refused; rebuild them.
 - A VWR export can miss files. "Outside baseline" is a lead, not evidence of compromise.
 
 Ready-made baselines and `--baseline auto` come in Phase 4.
