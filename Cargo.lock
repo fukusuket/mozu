@@ -91,6 +91,8 @@ dependencies = [
  "fst",
  "ntfs-types",
  "proptest",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 
@@ -250,6 +252,7 @@ dependencies = [
  "proptest",
  "rawzip",
  "report",
+ "resolve",
  "serde_json",
  "sigma",
  "usn-parse",

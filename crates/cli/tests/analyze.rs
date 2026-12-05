@@ -16,6 +16,17 @@ use support::{
 
 type TestResult = Result<(), Box<dyn Error>>;
 
+/// Rows every VWR fixture needs for the baseline header (ADR 0028): edition, kernel, language.
+const FACT_ROWS: &str = r#""","","C:\Windows\System32\spp\tokens\skus\FixtureEdition\x.xrm-ms"
+"","","C:\Windows\WinSxS\amd64_microsoft-windows-os-kernel_31bf3856ad364e35_10.0.26100.1742_none_0\ntoskrnl.exe"
+"","","C:\Windows\System32\en-US\x.dll.mui"
+"#;
+/// The same fact lines for a VWR fixture that has only a `FullName` column.
+const FACT_NAMES: &str = r#""C:\Windows\System32\spp\tokens\skus\FixtureEdition\x.xrm-ms"
+"C:\Windows\WinSxS\amd64_microsoft-windows-os-kernel_31bf3856ad364e35_10.0.26100.1742_none_0\ntoskrnl.exe"
+"C:\Windows\System32\en-US\x.dll.mui"
+"#;
+
 /// A per-test scratch directory under Cargo's target dir.
 fn scratch(test: &str) -> Result<PathBuf, Box<dyn Error>> {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(test);
@@ -237,7 +248,9 @@ fn baseline_build_then_analyze_labels_files() -> TestResult {
     );
     std::fs::write(
         &vwr,
-        "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"$MFT\",\"C:\\$MFT\"\n\"C:\\Users\",\"Bob\",\"C:\\Users\\Bob\"\n",
+        format!(
+            "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"$MFT\",\"C:\\$MFT\"\n\"C:\\Users\",\"Bob\",\"C:\\Users\\Bob\"\n{FACT_ROWS}"
+        ),
     )?;
     std::fs::write(&input, small_volume_mft())?;
 
@@ -516,7 +529,10 @@ fn sample_volume(dir: &std::path::Path) -> Result<(PathBuf, PathBuf), Box<dyn Er
 /// A baseline file that knows only `C:\Windows\notepad.exe`.
 fn notepad_baseline(dir: &std::path::Path) -> Result<PathBuf, Box<dyn Error>> {
     let (vwr, index) = (dir.join("vwr.csv"), dir.join("b.fst"));
-    std::fs::write(&vwr, "\"FullName\"\n\"C:\\Windows\\notepad.exe\"\n")?;
+    std::fs::write(
+        &vwr,
+        format!("\"FullName\"\n\"C:\\Windows\\notepad.exe\"\n{FACT_NAMES}"),
+    )?;
     let built = tool()
         .args(["baseline", "build", "--vwr"])
         .arg(&vwr)
@@ -1216,7 +1232,7 @@ fn the_report_names_the_edition_and_warns_when_the_baseline_lacks_it() -> TestRe
     )?;
     let summary = |vwr_path: &str| {
         let (vwr, index, html) = (dir.join("vwr.csv"), dir.join("b.fst"), dir.join("r.html"));
-        std::fs::write(&vwr, format!("\"FullName\"\n\"{vwr_path}\"\n"))?;
+        std::fs::write(&vwr, format!("\"FullName\"\n\"{vwr_path}\"\n{FACT_NAMES}"))?;
         let built = tool()
             .args(["baseline", "build", "--vwr"])
             .arg(&vwr)
@@ -1670,7 +1686,7 @@ fn usn_rule_hits(
     let mut baseline_args = Vec::new();
     if let Some(full_name) = baseline {
         let (vwr, index) = (dir.join("vwr.csv"), dir.join("b.fst"));
-        std::fs::write(&vwr, format!("\"FullName\"\n\"{full_name}\"\n"))?;
+        std::fs::write(&vwr, format!("\"FullName\"\n\"{full_name}\"\n{FACT_NAMES}"))?;
         let built = tool()
             .args(["baseline", "build", "--vwr"])
             .arg(&vwr)
@@ -3033,5 +3049,176 @@ fn an_mft_entry_with_an_unsupported_method_is_refused() -> TestResult {
         stderr.contains(r#"zip entry "$MFT" uses compression method 12 (BZIP2); only stored and DEFLATE are read"#),
         "{stderr}"
     );
+    Ok(())
+}
+
+/// A `$MFT` with the ADR 0028 facts (edition, kernel, language), an in-use `\Windows\a.exe`, a
+/// and a deleted `\Windows\b.exe`.
+fn header_facts_mft() -> Vec<u8> {
+    let at = |parent: u64| parent | (1 << 48);
+    let attrs = |parent: u64, name: &str| {
+        vec![
+            standard_information(),
+            file_name_with(at(parent), &u16s(name), 1, 0),
+        ]
+    };
+    let file =
+        |entry: u32, parent: u64, name: &str| record(1024, true, entry, &attrs(parent, name));
+    let dir = |entry: u32, parent: u64, name: &str| {
+        record_with_flags(1024, 0x03, entry, &attrs(parent, name))
+    };
+    let mut mft = file(0, 5, "$MFT");
+    mft.extend(vec![0u8; 4 * 1024]);
+    for (entry, parent, name, is_dir) in [
+        (5, 5, ".", true),
+        (6, 5, "Windows", true),
+        (7, 6, "System32", true),
+        (8, 7, "spp", true),
+        (9, 8, "tokens", true),
+        (10, 9, "skus", true),
+        (11, 10, "ServerStandard", true),
+        (12, 6, "WinSxS", true),
+        (
+            13,
+            12,
+            "amd64_microsoft-windows-os-kernel_31bf3856ad364e35_10.0.26100.1742_none_0",
+            true,
+        ),
+        (14, 7, "en-US", true),
+        (15, 14, "x.dll.mui", false),
+        (16, 6, "a.exe", false),
+    ] {
+        mft.extend(if is_dir {
+            dir(entry, parent, name)
+        } else {
+            file(entry, parent, name)
+        });
+    }
+    mft.extend(record(1024, false, 17, &attrs(6, "b.exe")));
+    mft
+}
+
+/// Runs `baseline build` with `args` and `-o <out>`; returns its output.
+fn baseline_build(
+    args: &[&std::ffi::OsStr],
+    out: &std::path::Path,
+) -> std::io::Result<std::process::Output> {
+    tool()
+        .args(["baseline", "build"])
+        .args(args)
+        .arg("-o")
+        .arg(out)
+        .output()
+}
+
+#[test]
+fn a_baseline_from_an_mft_has_its_in_use_files_only() -> TestResult {
+    let dir = scratch("a_baseline_from_an_mft_has_its_in_use_files_only")?;
+    let (mft, index, csv) = (dir.join("MFT"), dir.join("b.fst"), dir.join("out.csv"));
+    std::fs::write(&mft, header_facts_mft())?;
+
+    let built = baseline_build(&["--mft".as_ref(), mft.as_os_str()], &index)?;
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let analyzed = tool()
+        .args(["analyze", "-i"])
+        .arg(&mft)
+        .arg("--baseline")
+        .arg(&index)
+        .arg("--csv")
+        .arg(&csv)
+        .status()?;
+
+    assert!(analyzed.success());
+    let text = std::fs::read_to_string(&csv)?;
+    let status: Vec<String> = csv_rows(&text)
+        .iter()
+        .filter(|r| ["a.exe", "b.exe", "x.dll.mui"].contains(&r[3].as_str()))
+        .map(|r| format!("{}|{}", r[3], r[6]))
+        .collect();
+    assert_eq!(
+        status,
+        ["x.dll.mui|standard", "a.exe|standard", "b.exe|outside",]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_baseline_from_an_mft_zip_is_the_same_bytes_as_from_the_mft_every_time() -> TestResult {
+    let dir = scratch("a_baseline_from_an_mft_zip_is_the_same_bytes_as_from_the_mft_every_time")?;
+    let (mft, zip) = (dir.join("MFT"), dir.join("clean.zip"));
+    let bytes = header_facts_mft();
+    std::fs::write(&mft, &bytes)?;
+    std::fs::write(
+        &zip,
+        zip_of(&[("$MFT", &bytes), ("meta.json", b"{}")], true)?,
+    )?;
+
+    let mut built = Vec::new();
+    for (n, input) in [&mft, &zip, &mft].into_iter().enumerate() {
+        let out = dir.join(format!("{n}.fst"));
+        let output = baseline_build(&["--mft".as_ref(), input.as_os_str()], &out)?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        built.push(std::fs::read(out)?);
+    }
+
+    assert_eq!(built[0], built[1]);
+    assert_eq!(built[0], built[2]);
+    Ok(())
+}
+
+#[test]
+fn a_baseline_from_an_mft_without_the_facts_fails_naming_the_missing_one() -> TestResult {
+    let dir = scratch("a_baseline_from_an_mft_without_the_facts_fails_naming_the_missing_one")?;
+    let (mft, out) = (dir.join("MFT"), dir.join("b.fst"));
+    if out.exists() {
+        std::fs::remove_file(&out)?;
+    }
+    std::fs::write(&mft, usn_volume_mft())?;
+
+    let output = baseline_build(&["--mft".as_ref(), mft.as_os_str()], &out)?;
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(
+        stderr.contains("does not show the Windows edition"),
+        "{stderr}"
+    );
+    assert!(!out.exists());
+    assert_no_temporary_outputs(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn baseline_build_takes_exactly_one_source_and_never_writes_over_it() -> TestResult {
+    let dir = scratch("baseline_build_takes_exactly_one_source_and_never_writes_over_it")?;
+    let (mft, vwr, out) = (dir.join("MFT"), dir.join("vwr.csv"), dir.join("b.fst"));
+    let bytes = header_facts_mft();
+    std::fs::write(&mft, &bytes)?;
+    std::fs::write(&vwr, format!("\"FullName\"\n{FACT_NAMES}"))?;
+
+    let both = baseline_build(
+        &[
+            "--mft".as_ref(),
+            mft.as_os_str(),
+            "--vwr".as_ref(),
+            vwr.as_os_str(),
+        ],
+        &out,
+    )?;
+    let neither = baseline_build(&[], &out)?;
+    let over_input = baseline_build(&["--mft".as_ref(), mft.as_os_str()], &mft)?;
+
+    assert!(!both.status.success() && !neither.status.success());
+    assert!(!over_input.status.success());
+    assert!(String::from_utf8(over_input.stderr)?.contains("same file"));
+    assert_eq!(std::fs::read(&mft)?, bytes);
     Ok(())
 }

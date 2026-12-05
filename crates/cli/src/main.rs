@@ -80,11 +80,15 @@ enum Command {
 
 #[derive(Debug, Subcommand)]
 enum BaselineCommand {
-    /// Build a baseline file from a VanillaWindowsReference CSV.
+    /// Build a baseline file from a VanillaWindowsReference CSV or a clean host's $MFT.
+    #[command(group(ArgGroup::new("source").args(["vwr", "mft"]).required(true)))]
     Build {
         /// VanillaWindowsReference CSV.
         #[arg(long)]
-        vwr: PathBuf,
+        vwr: Option<PathBuf>,
+        /// Raw $MFT of a clean host, or a zip holding one (`mozu collect`); its in-use files.
+        #[arg(long)]
+        mft: Option<PathBuf>,
         /// Output baseline file.
         #[arg(short)]
         o: PathBuf,
@@ -114,7 +118,11 @@ fn main() -> anyhow::Result<()> {
             (from.as_deref(), to.as_deref(), tz.as_deref()),
         ),
         Command::Collect { volume, output } => collect(&volume, output),
-        Command::Baseline(BaselineCommand::Build { vwr, o }) => build_baseline(&vwr, &o),
+        Command::Baseline(BaselineCommand::Build { vwr, mft, o }) => match vwr {
+            Some(vwr) => build_baseline(&vwr, &o),
+            // The `source` group makes `--mft` present when `--vwr` is not.
+            None => build_baseline_from_mft(&mft.unwrap_or_default(), &o),
+        },
     }
 }
 
@@ -223,10 +231,7 @@ fn analyze(
             Baseline::load(file).with_context(|| format!("loading {}", path.display()))
         })
         .transpose()?;
-    let source = File::open(input)
-        .map_err(anyhow::Error::from)
-        .and_then(Source::open)
-        .with_context(|| format!("opening {}", input.display()))?;
+    let source = open_source(input)?;
     let (mft, journal): (Box<dyn Read + '_>, Option<Box<dyn Read + '_>>) = match &source {
         Source::Raw(file) => (
             Box::new(file),
@@ -536,6 +541,49 @@ fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+/// The `-i`/`--mft` input: a raw `$MFT` or a zip holding one.
+fn open_source(input: &Path) -> anyhow::Result<Source> {
+    File::open(input)
+        .map_err(anyhow::Error::from)
+        .and_then(Source::open)
+        .with_context(|| format!("opening {}", input.display()))
+}
+
+/// Builds a baseline from the in-use files and directories of `input` (ADR 0027), resolved as
+/// the analysis resolves them.
+fn build_baseline_from_mft(input: &Path, out: &Path) -> anyhow::Result<()> {
+    refuse_same_file(input, Some(out), "$MFT input", "baseline output")?;
+    let source = open_source(input)?;
+    let mft: Box<dyn Read + '_> = match &source {
+        Source::Raw(file) => Box::new(file),
+        Source::Zip(zip) => zip.mft()?,
+    };
+    let records = mft_parse::records(BufReader::new(mft))?;
+    let record_size = records.record_size();
+    let entries = mft_parse::merge_extensions(records.collect::<Result<Vec<_>, _>>()?, record_size);
+    let mut builder = baseline::Builder::default();
+    for row in analyze::rows(&entries, &[], None, None, None) {
+        let resolve::Resolution::Resolved(segments) = &row.resolution else {
+            continue;
+        };
+        if !row.entry.in_use {
+            continue;
+        }
+        let units: Vec<&[u16]> = segments.iter().map(|s| s.units()).collect();
+        if row.entry.is_dir {
+            builder.add_dir(&units);
+        } else {
+            builder.add_file(&units);
+        }
+    }
+    let (pending, file) = AtomicOutput::create(out)?;
+    let mut writer = BufWriter::new(file);
+    builder.write(&mut writer)?;
+    writer.flush()?;
+    pending.commit()?;
+    Ok(())
 }
 
 fn build_baseline(vwr: &Path, out: &Path) -> anyhow::Result<()> {

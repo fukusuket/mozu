@@ -1,23 +1,21 @@
 //! VanillaWindowsReference CSV (`Get-ChildItem` export of a clean install, files only).
 
-use std::collections::BTreeSet;
 use std::io::Read;
 
-use crate::Error;
-use crate::normalize::key;
+use crate::{Builder, Error};
 
 /// Root files the VWR author adds while collecting; never part of Windows.
 const RESEARCH_ARTIFACTS: [&str; 2] = ["PsExec_IgnoreThisFile_ResearchTool.exe", "test.csv"];
 
-/// Normalized keys of every `C:\` file in the CSV, sorted and without duplicates.
-pub(crate) fn keys(csv: impl Read) -> Result<BTreeSet<Vec<u16>>, Error> {
+/// Adds every `C:\` file in the CSV to `builder`, and each of its folders as a directory: the
+/// CSV lists files only, so a folder exists when a file is under it (ADR 0028).
+pub(crate) fn read(csv: impl Read, builder: &mut Builder) -> Result<(), Error> {
     let mut reader = csv::Reader::from_reader(csv);
     let full_name = reader
         .headers()?
         .iter()
         .position(|h| h.trim_start_matches('\u{feff}') == "FullName")
         .ok_or(Error::NoFullNameColumn)?;
-    let mut keys = BTreeSet::new();
     for record in reader.records() {
         let record = record?;
         let Some(path) = record.get(full_name).and_then(|f| f.strip_prefix(r"C:\")) else {
@@ -31,14 +29,25 @@ pub(crate) fn keys(csv: impl Read) -> Result<BTreeSet<Vec<u16>>, Error> {
             .map(|s| s.encode_utf16().collect())
             .collect();
         let refs: Vec<&[u16]> = segments.iter().map(Vec::as_slice).collect();
-        keys.extend(key(&refs));
+        for end in 1..refs.len() {
+            builder.add_dir(refs.get(..end).unwrap_or_default());
+        }
+        builder.add_file(&refs);
     }
-    Ok(keys)
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
+
+    /// The keys `read` gives a fresh builder.
+    fn keys(csv: impl Read) -> Result<BTreeSet<Vec<u16>>, Error> {
+        let mut builder = Builder::default();
+        read(csv, &mut builder)?;
+        Ok(builder.keys)
+    }
 
     const CSV: &str = r#""DirectoryName","Name","FullName","Length"
 "C:\","PsExec_IgnoreThisFile_ResearchTool.exe","C:\PsExec_IgnoreThisFile_ResearchTool.exe","1"

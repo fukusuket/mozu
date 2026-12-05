@@ -19,6 +19,7 @@ detect = { path = "../detect" }
 mft-parse = { path = "../mft-parse" }
 ntfs-types = { path = "../ntfs-types" }
 report = { path = "../report" }
+resolve = { path = "../resolve" }
 sigma = { path = "../sigma" }
 usn-parse = { path = "../usn-parse" }
 anyhow = "=1.0.105" # ADR 0010
