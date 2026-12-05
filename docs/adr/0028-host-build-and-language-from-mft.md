@@ -29,16 +29,9 @@ Not chosen:
 - Registry hives (`SOFTWARE`): file contents, outside the inputs.
 - The most frequent language folder: a count, not a fact.
 
-Hand check (Done when): the inferred values on the local hosts against the known value.
-
-| Hosts | Known | Edition | Build.UBR | Language | `os-kernel` folders / `ll-CC` folders seen |
-|---|---|---|---|---|---|
-| Simulated-Case-1 ×3 | Server 2025 Standard 26100.1742 (VWR match, abused-folders.md) | | | | |
-| Yamato CTF ×9 | Windows 7 SP1 6.1.7601 | | | | |
-
 ## Consequences
 - `analyze`: functions for build/UBR and language beside `sku_folder`, with unit tests (highest of several, unparsable tokens, `x86_`/`wow64_` look-alikes, `.mui`-less and mis-shaped language folders, deleted directories).
 - `report`: Summary rows `Build` and `Language` beside `Edition` (P4-5 adds the comparison with the baseline).
-- `baseline build` (`--mft` and `--vwr`) fills the ADR 0027 header from these functions; the hand check also runs them on the VWR CSV used for Simulated-Case-1.
+- `baseline build` (`--mft` and `--vwr`) fills the ADR 0027 header from these functions; the first real-data check is P4-6 (a fact that cannot be inferred fails the build).
 - `docs/plan.md`: ADR P4-0b points here.
 - No new dependency, no `pub` item outside what P4-3 and P4-5 name.

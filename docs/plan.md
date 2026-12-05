@@ -256,10 +256,10 @@ Decisions before the first slice of each track (H2):
   - Decision: a JSON header (edition, build, UBR, language, inferred as ADR P4-0b; no source, no build date, no new flags besides `--mft`) between the versions and the `fst` bytes; `baseline build --mft` builds from in-use file paths; ready-made baselines are Windows Server, from EC2 AMIs as published (no Windows Update); normalization stays a Rust table, one baseline per language. Where released: [ADR 0026](adr/0026-baselines-repository.md).
   - Done when: ADR accepted.
   - Out of scope: the code.
-- [ ] **ADR P4-0b: host build and language from `$MFT`** (track B; [ADR 0028](adr/0028-host-build-and-language-from-mft.md), accepted; hand check open)
+- [x] **ADR P4-0b: host build and language from `$MFT`** (track B; [ADR 0028](adr/0028-host-build-and-language-from-mft.md))
   - Proposal: without `meta.json` (KAPE, Velociraptor, FTK input), infer the build and UBR from the highest `10.0.<build>.<ubr>` version among in-use `\Windows\WinSxS\amd64_microsoft-windows-os-kernel_*` folders, and the UI language from in-use `\Windows\System32\<ll-CC>\` folders; edition as P2-9e. The same for every input, `mozu collect` zips included (ADR 0024). Facts only; no guessing beyond these names.
-  - Done when: ADR accepted, with the inference checked by hand on the local hosts (counts in the ADR).
-  - Out of scope: registry parsing.
+  - Done when: ADR accepted.
+  - Out of scope: registry parsing; a hand check on the local hosts (dropped by the maintainer; real data is first checked by P4-6, where a fact that cannot be inferred fails `baseline build --mft`).
 - [ ] **ADR P4-0c: correlations** (track C)
   - Proposal: support `event_count` and `temporal_ordered` (M6) through `rsigma-eval`; other types stay skipped with a reason. Only USN events take part (they have an event time; `$MFT` rows do not). Time is whole seconds (ADR 0003 #3). A correlation finding is attached to each contributing row, with the correlation's own `level`; its `group-by` may use only emitted fields. Events are fed in USN order, so output stays byte-identical.
   - Done when: ADR accepted.
