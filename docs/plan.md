@@ -278,7 +278,7 @@ Decisions before the first slice of each track (H2):
   - Out of scope: the code.
 
 Track A: input
-- [ ] **P4-1 Zip input** (`cli`; where the zip reader lives is decided at H1; ADR 0024; M1, M2)
+- [x] **P4-1 Zip input** (`cli`, module `zip_input`; ADR 0024; M1, M2)
   - Done when: `-i` accepts a raw `$MFT` (as today) or a zip (`mozu collect`, Velociraptor). In a zip, `$MFT` and `$J` are found by entry file name alone (`$MFT`; `$J` or `$UsnJrnl:$J`; `%XX` decoded first), whatever the folders above them, and read as streams without extracting. A missing or ambiguous `$MFT` (or ambiguous `$J`) fails with a message naming the candidates. `--usn` with a zip is refused. The zip rules of ADR 0024 hold (tests with a zip bomb and an encrypted entry). Synthetic zips in tests, no evidence. Output byte-identical to `-i <$MFT> --usn <$J>` on the same files. `docs/usecases.md` updated.
   - Out of scope: directory input (KAPE and FTK Imager output is analyzed by passing `$MFT` and `$J` as files), reading `meta.json` (the item that uses a field reads it), per-tool layouts, temporary files, `$SDS` and `$Boot` use (P4-11), E01/VHDX images, multi-volume collections.
 - [ ] **P4-1b `analyze --collect`** (`cli`; after P4-1; product.md §4 "collection to report ≤ 30 min", P2)

@@ -36,8 +36,6 @@ In an elevated PowerShell on the host, after step 1 there. Write the zip to anot
 
 ```powershell
 .\target\release\mozu.exe collect -o D:\PC-042.zip      # -v C: is the default
-Expand-Archive D:\PC-042.zip -DestinationPath D:\PC-042
-Get-Content D:\PC-042\meta.json
 ```
 
 - The zip holds `$MFT`, `$J` (stored part only), `$Boot`, `$SDS` and `meta.json` ([ADR 0024](adr/0024-collection-zip-format.md)). Without `-o` it is `<COMPUTERNAME>_<UTC start>.zip` in the current directory; an existing file is never overwritten.
@@ -53,9 +51,10 @@ while (-not $p.HasExited) { $p.Refresh(); $peak = [Math]::Max($peak, $p.PeakWork
 "exit $($p.ExitCode), $($sw.Elapsed), peak $([int]($peak / 1MB)) MB, zip $([int]((Get-Item D:\PC-042.zip).Length / 1MB)) MB"
 ```
 
-Check that each file's size matches `meta.json`:
+Check that each file's size matches `meta.json` (this check extracts the zip; analysis does not need it):
 
 ```powershell
+Expand-Archive D:\PC-042.zip -DestinationPath D:\PC-042
 $meta = Get-Content D:\PC-042\meta.json -Raw | ConvertFrom-Json
 $meta.files | ForEach-Object { "{0}: meta {1}, file {2}" -f $_.name, $_.size, (Get-Item -LiteralPath "D:\PC-042\$($_.name)").Length }
 ```
@@ -72,14 +71,14 @@ Optional: without `--baseline` the `baseline` column is empty and the Outside-ba
 
 ## 5. Analyze
 
-`analyze` reads the extracted files; zip input comes in Phase 4. Quote names with `$` so the shell does not expand them:
+`analyze` reads the zip as is, `$J` included. For KAPE or FTK Imager output, pass the files instead (`-i '$MFT' --usn '$J'`; quote names with `$` so the shell does not expand them):
 
 ```sh
-target/release/mozu analyze -i 'PC-042/$MFT' --usn 'PC-042/$J' \
+target/release/mozu analyze -i PC-042.zip \
   --baseline win11.fst --rules testdata/rules \
   -o PC-042.html --csv PC-042.csv
 ```
 
 Add `--from 2026-09-28 --to 2026-10-02 --tz +09:00` to focus on a window (host's UTC offset). Open `PC-042.html`: Summary → click the critical/high count → Findings; the Outside-baseline tab lists files a clean Windows does not have.
 
-On a clean test host, expect few findings: rules match attacker-like traces (deleted event logs, executables in Temp or Public, double extensions…), listed in `testdata/rules/`. To see one, for example, create and delete an `.exe` under `C:\Users\Public` before collecting (a USN rule: needs `--usn`).
+On a clean test host, expect few findings: rules match attacker-like traces (deleted event logs, executables in Temp or Public, double extensions…), listed in `testdata/rules/`. To see one, for example, create and delete an `.exe` under `C:\Users\Public` before collecting (a USN rule: needs the `$J`).

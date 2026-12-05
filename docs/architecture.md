@@ -153,7 +153,7 @@ All crates below are implemented. `report`'s viewer (`viewer.js`) is plain JS te
 | `analyze` | Pipeline, facts, findings, sorting | detect, sigma, baseline, resolve, mft-parse, ntfs-types, usn-parse | — |
 | `report` | HTML, JSONL, CSV | analyze, baseline, mft-parse, ntfs-types, resolve, sigma, usn-parse | `csv`, `serde`, `serde_json`; viewer in plain JS (ADR 0020) |
 | `collector` | Live volume → zip of `$MFT`, `$J` (stored extents), `$Boot`, `$SDS`, `meta.json` (ADR 0024); the volume reader is Windows only | ntfs-types | `ntfs-reader` `=0.6.0` (ADR 0005), `rawzip`, `flate2`, `serde_json` |
-| `cli` | `analyze`, `collect`, `baseline build`; time-window parsing, atomic outputs | analyze, baseline, collector (Windows), detect, mft-parse, ntfs-types, report, sigma, usn-parse | `clap`, `anyhow` |
+| `cli` | `analyze`, `collect`, `baseline build`; time-window parsing, atomic outputs | analyze, baseline, collector (Windows), detect, mft-parse, ntfs-types, report, sigma, usn-parse | `clap`, `anyhow`, `rawzip`, `flate2` (zip input, ADR 0024) |
 | `xtask` | Deterministic synthetic `$MFT` for gate measurements | — | — |
 
 Phase 4 may add the `baseline` and `rules` CLI surfaces of product.md §5.

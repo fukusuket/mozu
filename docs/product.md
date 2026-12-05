@@ -74,7 +74,7 @@ Out of scope for MVP: Windows Server baselines, baseline sources other than the 
 
 ## 5. Target CLI (Phase 4)
 
-This is the MVP interface, not the current command set; the rest comes in Phase 4. Today the implemented commands are `collect` as shown (Windows), `analyze` with raw `$MFT`/optional raw `$J`, and `baseline build`; see the [quick start](quickstart.md) and [current use cases](usecases.md).
+This is the MVP interface, not the current command set; the rest comes in Phase 4. Today the implemented commands are `collect` as shown (Windows), `analyze` with a raw `$MFT`/optional raw `$J` or a zip from `mozu collect` or Velociraptor, and `baseline build`; see the [quick start](quickstart.md) and [current use cases](usecases.md).
 
 ```
 mozu collect   [-v C:] [-o collection.zip]
