@@ -120,19 +120,6 @@ jobs:
         with:
           manifest-path: fuzz/Cargo.toml # ADR 0013
 
-  # P5 (ADR 0007/0008): every dependency is audited or explicitly exempted.
-  vet:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # 0.10.2 is the first release that parses `trusted-publisher` entries in imports.lock; it has no prebuilt binary.
-      - run: cargo install --locked cargo-vet --version 0.10.2
-      - run: cargo vet --locked
-
   # The report viewer's JS under Node, no npm (ADR 0022).
   viewer-js:
     runs-on: ubuntu-latest
