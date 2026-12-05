@@ -293,15 +293,18 @@ Track B: baseline
   - Done when: `mozu baseline build --mft <$MFT | collection> -o <file>` builds a baseline from in-use file paths with the same normalization as analysis; output byte-identical across runs; the file header of ADR P4-0a is written and read (old header-less files refused with a message); `--vwr` keeps working and writes the same header, inferred from the CSV's paths (ADR P4-0b); no other new flag.
   - Out of scope: `auto` selection, release packaging.
 - [ ] **P4-4 Normalization for updated images** (`baseline`; viewer-review.md R-1)
-  - Done when: versioned folders of WindowsApps packages, Edge and Defender platform updates normalize to placeholders (one unit test each, look-alike names that must not normalize); normalization version bumped (old baselines refused); on Simulated-Case-1 and a used instance of a P4-6 build the outside-baseline share in the window is re-measured against the < 5 % target and recorded in `docs/research/baseline-poc.md`.
-  - Out of scope: rule exclusions for the VC++ runtime (judge them by the baseline, not by rules).
+  - Done when: a Defender platform folder (`4.18.24090.11-0`: a rule 4 version with a `-<number>` suffix) normalizes to the version placeholder, with look-alike names that must not; WindowsApps package and Edge version folders, which rule 4 already covers, each have a unit test that shows it; normalization version bumped (old baselines refused).
+  - Out of scope: rule exclusions for the VC++ runtime (judge them by the baseline, not by rules); new rules for WindowsApps or Edge; measuring the outside-baseline share (P4-6, P4-6b).
 - [ ] **P4-5 `--baseline auto` and nearest build** (`baseline`, `analyze`, `cli`, `report`; ADR 0028)
   - Done when: `--baseline auto` picks, from a baselines directory, the file with the host's edition and language and the same build, nearest UBR at or below the host's (else nearest above); Summary shows the chosen file, its metadata and the host's inferred build, and warns on no match (analysis then runs without a baseline). `--baseline <file>` still works and is checked against the host the same way (warning, not failure). Unit tests for the selection order.
   - Out of scope: downloading baselines.
-- [ ] **P4-6 Ready-made baselines** (data; human runs the `mozu-baselines` job; ADR 0027)
+- [ ] **P4-6 Ready-made baselines** (data; human runs the `mozu-baselines` job; ADR 0027; after P4-4)
   - Done when: baselines for the Windows Server builds and languages chosen at H1, built by P4-3 from new EC2 instances of license-included AMIs as published; each recorded (build, UBR, source, SHA-256) in `docs/research/baseline-poc.md`; outside-baseline share on a used instance of each build recorded.
   - Out of scope: client editions (Windows 10/11; product.md §4), Windows Update before collection.
   - Human steps: run the `mozu-baselines` job; the collections stay in its storage, outside the repo.
+- [ ] **P4-6b Re-measure Simulated-Case-1** (measurement; viewer-review.md R-1; after P4-4)
+  - Done when: the outside-baseline share in the window on Simulated-Case-1, with a baseline of its edition built by P4-3, is re-measured against the < 5 % target and recorded in `docs/research/baseline-poc.md`.
+  - Out of scope: changing rules or normalization from the result (a new item).
 - [ ] **P4-7 Baseline build CI** (`.github/workflows` or the `mozu-baselines` repo per ADR P4-0a)
   - Done when: from the stored collections, CI rebuilds every baseline and checks the result byte-identical to the released file; a baseline release lists build, UBR and SHA-256.
   - Out of scope: building the VMs in CI (GitHub runners are Server only).
