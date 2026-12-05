@@ -6,6 +6,11 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+    # No fixed version exists. mozu does not use chrono itself; it comes only through rsigma-eval
+    # and mft (winstructs). Remove this entry when they move off chrono.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; transitive only, no alternative release" },
+]
 
 [licenses]
 version = 2
