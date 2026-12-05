@@ -2758,3 +2758,280 @@ fn a_file_in_a_users_downloads_is_in_the_downloads_folder_everywhere() -> TestRe
     assert_eq!(data["findings"][0]["folder"], "downloads");
     Ok(())
 }
+
+/// A zip of `entries` (name, bytes), each deflated when `deflate`, else stored.
+fn zip_of(entries: &[(&str, &[u8])], deflate: bool) -> Result<Vec<u8>, Box<dyn Error>> {
+    use flate2::{Compression, write::DeflateEncoder};
+    use rawzip::{CompressionMethod, ZipArchiveWriter};
+    use std::io::Write;
+
+    let mut archive = ZipArchiveWriter::new(Vec::new());
+    for &(name, bytes) in entries {
+        let method = if deflate {
+            CompressionMethod::DEFLATE
+        } else {
+            CompressionMethod::STORE
+        };
+        let (mut entry, config) = archive.new_file(name).compression_method(method).start()?;
+        if deflate {
+            let mut writer = config.wrap(DeflateEncoder::new(&mut entry, Compression::default()));
+            writer.write_all(bytes)?;
+            let (encoder, descriptor) = writer.finish()?;
+            encoder.finish()?;
+            entry.finish(descriptor)?;
+        } else {
+            let mut writer = config.wrap(&mut entry);
+            writer.write_all(bytes)?;
+            let (_, descriptor) = writer.finish()?;
+            entry.finish(descriptor)?;
+        }
+    }
+    Ok(archive.finish()?)
+}
+
+/// Runs `analyze` with `args` plus `--csv`/`--jsonl` named `name` in `dir`; returns both outputs.
+fn csv_and_jsonl(
+    dir: &std::path::Path,
+    name: &str,
+    args: &[&std::ffi::OsStr],
+) -> Result<(String, String), Box<dyn Error>> {
+    let (csv, jsonl) = (
+        dir.join(format!("{name}.csv")),
+        dir.join(format!("{name}.jsonl")),
+    );
+    let output = tool()
+        .arg("analyze")
+        .args(args)
+        .arg("--csv")
+        .arg(&csv)
+        .arg("--jsonl")
+        .arg(&jsonl)
+        .output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok((
+        std::fs::read_to_string(csv)?,
+        std::fs::read_to_string(jsonl)?,
+    ))
+}
+
+#[test]
+fn a_collect_zip_gives_the_same_csv_and_jsonl_as_its_files() -> TestResult {
+    let dir = scratch("a_collect_zip_gives_the_same_csv_and_jsonl_as_its_files")?;
+    let (mft, j, zip) = (dir.join("MFT"), dir.join("J"), dir.join("PC-042.zip"));
+    let (mft_bytes, j_bytes) = (usn_volume_mft(), usn_journal());
+    std::fs::write(&mft, &mft_bytes)?;
+    std::fs::write(&j, &j_bytes)?;
+    let entries: [(&str, &[u8]); 5] = [
+        ("$MFT", &mft_bytes),
+        ("$J", &j_bytes),
+        ("$Boot", b"boot"),
+        ("$SDS", b"sds"),
+        ("meta.json", b"{}"),
+    ];
+    std::fs::write(&zip, zip_of(&entries, true)?)?;
+
+    let from_files = csv_and_jsonl(
+        &dir,
+        "files",
+        &[
+            "-i".as_ref(),
+            mft.as_os_str(),
+            "--usn".as_ref(),
+            j.as_os_str(),
+        ],
+    )?;
+    let from_zip = csv_and_jsonl(&dir, "zip", &["-i".as_ref(), zip.as_os_str()])?;
+
+    assert_eq!(from_zip, from_files);
+    Ok(())
+}
+
+#[test]
+fn a_velociraptor_zip_with_encoded_nested_stored_names_gives_the_same_output() -> TestResult {
+    let dir = scratch("a_velociraptor_zip_with_encoded_nested_stored_names_gives_the_same_output")?;
+    let (mft, j, zip) = (dir.join("MFT"), dir.join("J"), dir.join("collection.zip"));
+    let (mft_bytes, j_bytes) = (usn_volume_mft(), usn_journal());
+    std::fs::write(&mft, &mft_bytes)?;
+    std::fs::write(&j, &j_bytes)?;
+    let entries: [(&str, &[u8]); 3] = [
+        ("uploads/ntfs/%5C%5C.%5CC%3A/%24MFT", &mft_bytes),
+        (
+            "uploads/ntfs/%5C%5C.%5CC%3A/%24Extend/%24UsnJrnl%3A%24J",
+            &j_bytes,
+        ),
+        ("results/Windows.KapeFiles.Targets.json", b"{}"),
+    ];
+    std::fs::write(&zip, zip_of(&entries, false)?)?;
+
+    let from_files = csv_and_jsonl(
+        &dir,
+        "files",
+        &[
+            "-i".as_ref(),
+            mft.as_os_str(),
+            "--usn".as_ref(),
+            j.as_os_str(),
+        ],
+    )?;
+    let from_zip = csv_and_jsonl(&dir, "zip", &["-i".as_ref(), zip.as_os_str()])?;
+
+    assert_eq!(from_zip, from_files);
+    Ok(())
+}
+
+#[test]
+fn a_zip_without_a_journal_gives_the_same_output_as_the_mft_alone() -> TestResult {
+    let dir = scratch("a_zip_without_a_journal_gives_the_same_output_as_the_mft_alone")?;
+    let (mft, zip) = (dir.join("MFT"), dir.join("PC-042.zip"));
+    let mft_bytes = usn_volume_mft();
+    std::fs::write(&mft, &mft_bytes)?;
+    std::fs::write(
+        &zip,
+        zip_of(&[("$MFT", &mft_bytes), ("meta.json", b"{}")], true)?,
+    )?;
+
+    let from_file = csv_and_jsonl(&dir, "file", &["-i".as_ref(), mft.as_os_str()])?;
+    let from_zip = csv_and_jsonl(&dir, "zip", &["-i".as_ref(), zip.as_os_str()])?;
+
+    assert_eq!(from_zip, from_file);
+    Ok(())
+}
+
+/// Runs `analyze -i <zip> --csv <dir>/out.csv` plus `extra`; returns stderr after asserting
+/// failure and that no CSV was written.
+fn zip_failure(
+    dir: &std::path::Path,
+    zip: &[u8],
+    extra: &[&std::ffi::OsStr],
+) -> Result<String, Box<dyn Error>> {
+    let (input, csv) = (dir.join("in.zip"), dir.join("out.csv"));
+    std::fs::write(&input, zip)?;
+    if csv.exists() {
+        std::fs::remove_file(&csv)?; // left by an earlier run in this scratch directory
+    }
+    let output = tool()
+        .args(["analyze", "-i"])
+        .arg(&input)
+        .args(extra)
+        .arg("--csv")
+        .arg(&csv)
+        .output()?;
+    assert!(!output.status.success());
+    assert!(!csv.exists());
+    assert_no_temporary_outputs(dir)?;
+    Ok(String::from_utf8(output.stderr)?)
+}
+
+#[test]
+fn a_zip_without_an_mft_fails_with_a_message() -> TestResult {
+    let dir = scratch("a_zip_without_an_mft_fails_with_a_message")?;
+    let stderr = zip_failure(&dir, &zip_of(&[("$J", &usn_journal())], true)?, &[])?;
+    assert!(stderr.contains("no $MFT entry"), "{stderr}");
+    Ok(())
+}
+
+#[test]
+fn a_zip_with_two_mfts_fails_naming_both() -> TestResult {
+    let dir = scratch("a_zip_with_two_mfts_fails_naming_both")?;
+    let mft = usn_volume_mft();
+    let zip = zip_of(&[("C/$MFT", &mft), ("D/$MFT", &mft)], true)?;
+    let stderr = zip_failure(&dir, &zip, &[])?;
+    assert!(
+        stderr.contains(r#"more than one $MFT entry: "C/$MFT", "D/$MFT""#),
+        "{stderr}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_zip_with_two_journals_fails_naming_both() -> TestResult {
+    let dir = scratch("a_zip_with_two_journals_fails_naming_both")?;
+    let (mft, j) = (usn_volume_mft(), usn_journal());
+    let zip = zip_of(&[("$MFT", &mft), ("$J", &j), ("C/$UsnJrnl%3A$J", &j)], true)?;
+    let stderr = zip_failure(&dir, &zip, &[])?;
+    assert!(
+        stderr.contains(r#"more than one $J entry: "$J", "C/$UsnJrnl%3A$J""#),
+        "{stderr}"
+    );
+    Ok(())
+}
+
+#[test]
+fn usn_with_a_zip_is_refused() -> TestResult {
+    let dir = scratch("usn_with_a_zip_is_refused")?;
+    let j = dir.join("J");
+    std::fs::write(&j, usn_journal())?;
+    let zip = zip_of(&[("$MFT", &usn_volume_mft())], true)?;
+    let stderr = zip_failure(&dir, &zip, &["--usn".as_ref(), j.as_os_str()])?;
+    assert!(
+        stderr.contains("--usn cannot be used with a zip"),
+        "{stderr}"
+    );
+    Ok(())
+}
+
+/// Overwrites `bytes` at `offset` in the central-directory header of entry `name`.
+fn patch_central_directory(zip: &mut [u8], name: &str, offset: usize, bytes: &[u8]) -> TestResult {
+    let at = (0..zip.len())
+        .find(|&i| {
+            zip[i..].starts_with(b"PK\x01\x02")
+                && zip.get(i + 46..i + 46 + name.len()) == Some(name.as_bytes())
+        })
+        .ok_or("no central-directory header")?;
+    zip[at + offset..at + offset + bytes.len()].copy_from_slice(bytes);
+    Ok(())
+}
+
+#[test]
+fn an_entry_larger_than_its_declared_size_fails_and_keeps_an_existing_csv() -> TestResult {
+    let dir = scratch("an_entry_larger_than_its_declared_size_fails_and_keeps_an_existing_csv")?;
+    let (input, csv) = (dir.join("in.zip"), dir.join("out.csv"));
+    let mut zip = zip_of(&[("$MFT", &usn_volume_mft())], true)?;
+    patch_central_directory(&mut zip, "$MFT", 24, &1024u32.to_le_bytes())?; // uncompressed size
+    std::fs::write(&input, zip)?;
+    std::fs::write(&csv, "old")?;
+
+    let output = tool()
+        .args(["analyze", "-i"])
+        .arg(&input)
+        .arg("--csv")
+        .arg(&csv)
+        .output()?;
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(stderr.contains("Invalid size: expected 1024"), "{stderr}");
+    assert_eq!(std::fs::read_to_string(&csv)?, "old");
+    assert_no_temporary_outputs(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn an_encrypted_mft_entry_is_refused() -> TestResult {
+    let dir = scratch("an_encrypted_mft_entry_is_refused")?;
+    let mut zip = zip_of(&[("$MFT", &usn_volume_mft())], true)?;
+    patch_central_directory(&mut zip, "$MFT", 8, &[0x09])?; // flags: encrypted, data descriptor
+    let stderr = zip_failure(&dir, &zip, &[])?;
+    assert!(
+        stderr.contains(r#"zip entry "$MFT" is encrypted"#),
+        "{stderr}"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_mft_entry_with_an_unsupported_method_is_refused() -> TestResult {
+    let dir = scratch("an_mft_entry_with_an_unsupported_method_is_refused")?;
+    let mut zip = zip_of(&[("$MFT", &usn_volume_mft())], true)?;
+    patch_central_directory(&mut zip, "$MFT", 10, &12u16.to_le_bytes())?; // bzip2
+    let stderr = zip_failure(&dir, &zip, &[])?;
+    assert!(
+        stderr.contains(r#"zip entry "$MFT" uses compression method 12 (BZIP2); only stored and DEFLATE are read"#),
+        "{stderr}"
+    );
+    Ok(())
+}

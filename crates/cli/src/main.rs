@@ -1,9 +1,9 @@
-//! `mozu analyze -i <$MFT> [--usn <$J>] [--csv <out>] [-o <report.html>] [--jsonl <out>] [--baseline <file>] [--rules <dir>]...`
+//! `mozu analyze -i <$MFT | zip> [--usn <$J>] [--csv <out>] [-o <report.html>] [--jsonl <out>] [--baseline <file>] [--rules <dir>]...`
 //! and `mozu baseline build`.
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
-use std::io::{BufReader, BufWriter, Write};
+use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
@@ -12,6 +12,10 @@ use clap::{ArgGroup, Parser, Subcommand};
 use ntfs_types::Filetime;
 use report::{CsvWriter, HtmlReport, Input, JsonlWriter, Provenance, WindowText};
 use sigma::Rules;
+
+mod zip_input;
+
+use zip_input::Source;
 
 #[derive(Debug, Parser)]
 #[command(name = "mozu", version, about = "NTFS triage from $MFT")]
@@ -24,13 +28,13 @@ struct Cli {
 // This value is created once at startup; boxing individual clap fields would only add allocations.
 #[allow(clippy::large_enum_variant)]
 enum Command {
-    /// Parse a raw $MFT and write an HTML report and/or one CSV row per record.
+    /// Parse a raw $MFT (or the $MFT and $J in a zip) and write an HTML report and/or one CSV row per record.
     #[command(group(ArgGroup::new("out").args(["csv", "output", "jsonl"]).required(true).multiple(true)))]
     Analyze {
-        /// Raw $MFT file.
+        /// Raw $MFT file, or a zip holding `$MFT` and optionally `$J` (`mozu collect`, Velociraptor).
         #[arg(short, long)]
         input: PathBuf,
-        /// Raw $UsnJrnl:$J file; adds one CSV/JSONL row per USN record after the $MFT rows.
+        /// Raw $UsnJrnl:$J file (not with a zip input); adds one CSV/JSONL row per USN record after the $MFT rows.
         #[arg(long)]
         usn: Option<PathBuf>,
         /// CSV output path.
@@ -219,10 +223,28 @@ fn analyze(
             Baseline::load(file).with_context(|| format!("loading {}", path.display()))
         })
         .transpose()?;
-    let mft = File::open(input).with_context(|| format!("opening {}", input.display()))?;
-    let journal = usn
-        .map(|path| File::open(path).with_context(|| format!("opening {}", path.display())))
-        .transpose()?;
+    let source = File::open(input)
+        .map_err(anyhow::Error::from)
+        .and_then(Source::open)
+        .with_context(|| format!("opening {}", input.display()))?;
+    let (mft, journal): (Box<dyn Read + '_>, Option<Box<dyn Read + '_>>) = match &source {
+        Source::Raw(file) => (
+            Box::new(file),
+            usn.map(|path| {
+                File::open(path)
+                    .map(|file| Box::new(file) as Box<dyn Read>)
+                    .with_context(|| format!("opening {}", path.display()))
+            })
+            .transpose()?,
+        ),
+        Source::Zip(zip) => {
+            anyhow::ensure!(
+                usn.is_none(),
+                "--usn cannot be used with a zip input; the zip's own $J is read"
+            );
+            (zip.mft()?, zip.journal()?)
+        }
+    };
     let mut csv_writer = csv
         .map(|path| {
             let (pending, file) = AtomicOutput::create(path)?;
