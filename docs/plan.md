@@ -292,7 +292,7 @@ Track B: baseline
 - [x] **P4-3 Baseline from a clean `$MFT`** (`baseline`, `cli`; ADR 0027, ADR 0028; after ADR P4-0b and P4-1)
   - Done when: `mozu baseline build --mft <$MFT | collection> -o <file>` builds a baseline from in-use file paths with the same normalization as analysis; output byte-identical across runs; the file header of ADR P4-0a is written and read (old header-less files refused with a message); `--vwr` keeps working and writes the same header, inferred from the CSV's paths (ADR P4-0b); no other new flag.
   - Out of scope: `auto` selection, release packaging.
-- [ ] **P4-4 Normalization for updated images** (`baseline`; viewer-review.md R-1)
+- [x] **P4-4 Normalization for updated images** (`baseline`; viewer-review.md R-1)
   - Done when: a Defender platform folder (`4.18.24090.11-0`: a rule 4 version with a `-<number>` suffix) normalizes to the version placeholder, with look-alike names that must not; WindowsApps package and Edge version folders, which rule 4 already covers, each have a unit test that shows it; normalization version bumped (old baselines refused).
   - Out of scope: rule exclusions for the VC++ runtime (judge them by the baseline, not by rules); new rules for WindowsApps or Edge; measuring the outside-baseline share (P4-6, P4-6b).
 - [ ] **P4-5 `--baseline auto` and nearest build** (`baseline`, `analyze`, `cli`, `report`; ADR 0028)
