@@ -4,7 +4,7 @@
 use ntfs_types::NormPath;
 
 /// Bump when any rule changes: baseline files built with other rules are refused (ADR 0012).
-pub(crate) const NORMALIZATION_VERSION: u32 = 2; // 2: rule 1 only for folders (ADR 0015)
+pub(crate) const NORMALIZATION_VERSION: u32 = 3; // 3: rule 4 takes `-<number>` (ADR 0030)
 
 const SEPARATOR: u16 = 0x5C; // backslash
 const UNDERSCORE: u16 = 0x5F;
@@ -81,12 +81,18 @@ fn is_guid(stem: &[u16]) -> bool {
             .all(|(g, n)| g.len() == n && g.iter().all(|&u| is_hex_digit(u)))
 }
 
-/// Three or more dot-separated decimal numbers, e.g. `10.0.22621.1`.
+/// Three or more dot-separated decimal numbers, e.g. `10.0.22621.1`, optionally followed by
+/// `-<number>` as in Defender's `4.18.24090.11-0` (ADR 0030).
 fn is_version(stem: &[u16]) -> bool {
-    stem.split(|&u| u == DOT).count() >= 3
-        && stem
-            .split(|&u| u == DOT)
-            .all(|part| !part.is_empty() && part.iter().all(|&u| (0x30..=0x39).contains(&u)))
+    let mut halves = stem.splitn(2, |&u| u == HYPHEN);
+    let version = halves.next().unwrap_or_default();
+    version.split(|&u| u == DOT).count() >= 3
+        && version.split(|&u| u == DOT).all(is_number)
+        && halves.next().is_none_or(is_number)
+}
+
+fn is_number(units: &[u16]) -> bool {
+    !units.is_empty() && units.iter().all(|&u| (0x30..=0x39).contains(&u))
 }
 
 fn is_hex_digit(u: u16) -> bool {
@@ -224,6 +230,42 @@ mod tests {
         for (path, expected) in cases {
             assert_eq!(shown(path).as_deref(), Some(expected), "{path}");
         }
+    }
+
+    #[test]
+    fn rule_4_takes_a_number_suffix_as_in_defender_platform_folders() {
+        let cases = [
+            (
+                r"ProgramData\Microsoft\Windows Defender\Platform\4.18.24090.11-0\MsMpEng.exe",
+                r"PROGRAMDATA\MICROSOFT\WINDOWS DEFENDER\PLATFORM\␀VER\MSMPENG.EXE",
+            ),
+            (r"x\4.18-0", r"X\4.18-0"),
+            (r"x\4.18.24090.11-", r"X\4.18.24090.11-"),
+            (r"x\4.18.24090.11-x", r"X\4.18.24090.11-X"),
+            (r"x\4.18.24090.11-0-1", r"X\4.18.24090.11-0-1"),
+            (r"x\-0", r"X\-0"),
+            (r"x\4.18-1.2", r"X\4.18-1.2"),
+        ];
+        for (path, expected) in cases {
+            assert_eq!(shown(path).as_deref(), Some(expected), "{path}");
+        }
+    }
+
+    #[test]
+    fn rule_4_already_covers_windowsapps_package_folders() {
+        assert_eq!(
+            shown(r"Program Files\WindowsApps\Microsoft.WindowsStore_22410.1401.5.0_x64__8wekyb3d8bbwe\x.dll").as_deref(),
+            Some(r"PROGRAM FILES\WINDOWSAPPS\MICROSOFT.WINDOWSSTORE_␀VER_X64__8WEKYB3D8BBWE\X.DLL")
+        );
+    }
+
+    #[test]
+    fn rule_4_already_covers_edge_version_folders() {
+        assert_eq!(
+            shown(r"Program Files (x86)\Microsoft\Edge\Application\130.0.2849.68\msedge.dll")
+                .as_deref(),
+            Some(r"PROGRAM FILES (X86)\MICROSOFT\EDGE\APPLICATION\␀VER\MSEDGE.DLL")
+        );
     }
 
     #[test]
