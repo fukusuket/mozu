@@ -252,14 +252,14 @@ Starts after the Phase 1, 2 and 3 gates are ticked: P4-20 extends the P1-6 gener
 | E Gate | ADR P4-0f, P4-19 – P4-21, P4-P, P4-G | §4 criteria |
 
 Decisions before the first slice of each track (H2):
-- [ ] **ADR P4-0a: baseline file and source** (track B)
-  - Proposal: a baseline file carries a small header (format and normalization version, Windows edition, build and UBR, language, source, build date) before the `fst` bytes, so `--baseline auto`, the nearest-UBR fallback and the Summary need no side file. Ready-made baselines are built from a clean install **plus** updates (Windows Update, Defender, Edge, a few days of idle use), collected with `mozu collect` from a VM, via `mozu baseline build --mft <$MFT>`; VWR CSV stays as a source. Normalization stays a Rust table: the build tool is the same crate, so there is still no second consumer (revisits ADR 0012's "YAML in Phase 3"). Where the baselines are released (`mozu-baselines` repo release vs a directory next to the binary).
+- [x] **ADR P4-0a: baseline file and source** (track B; [ADR 0027](adr/0027-baseline-file-header-and-mft-source.md))
+  - Decision: a JSON header (edition, build, UBR, language, inferred as ADR P4-0b; no source, no build date, no new flags besides `--mft`) between the versions and the `fst` bytes; `baseline build --mft` builds from in-use file paths; ready-made baselines are Windows Server, from EC2 AMIs as published (no Windows Update); normalization stays a Rust table, one baseline per language. Where released: [ADR 0026](adr/0026-baselines-repository.md).
   - Done when: ADR accepted.
   - Out of scope: the code.
-- [ ] **ADR P4-0b: host build and language from `$MFT`** (track B)
+- [x] **ADR P4-0b: host build and language from `$MFT`** (track B; [ADR 0028](adr/0028-host-build-and-language-from-mft.md))
   - Proposal: without `meta.json` (KAPE, Velociraptor, FTK input), infer the build and UBR from the highest `10.0.<build>.<ubr>` version among in-use `\Windows\WinSxS\amd64_microsoft-windows-os-kernel_*` folders, and the UI language from in-use `\Windows\System32\<ll-CC>\` folders; edition as P2-9e. The same for every input, `mozu collect` zips included (ADR 0024). Facts only; no guessing beyond these names.
-  - Done when: ADR accepted, with the inference checked by hand on the local hosts (counts in the ADR).
-  - Out of scope: registry parsing.
+  - Done when: ADR accepted.
+  - Out of scope: registry parsing; a hand check on the local hosts (dropped by the maintainer; real data is first checked by P4-6, where a fact that cannot be inferred fails `baseline build --mft`).
 - [ ] **ADR P4-0c: correlations** (track C)
   - Proposal: support `event_count` and `temporal_ordered` (M6) through `rsigma-eval`; other types stay skipped with a reason. Only USN events take part (they have an event time; `$MFT` rows do not). Time is whole seconds (ADR 0003 #3). A correlation finding is attached to each contributing row, with the correlation's own `level`; its `group-by` may use only emitted fields. Events are fed in USN order, so output stays byte-identical.
   - Done when: ADR accepted.
@@ -278,9 +278,9 @@ Decisions before the first slice of each track (H2):
   - Out of scope: the code.
 
 Track A: input
-- [ ] **P4-1 Collection directory and zip input** (`cli`, `analyze`; ADR 0024; M2)
-  - Done when: `-i` accepts a raw `$MFT` (as today), a directory or a zip, and finds `$MFT` and `$J` in the layouts of `mozu collect`, KAPE (`C/$MFT`, `C/$Extend/$UsnJrnl%3A$J`), Velociraptor (`uploads/ntfs/…/$MFT`, URL-encoded names) and FTK Imager exports; `meta.json` is read when present. `--usn` still overrides. A missing or ambiguous `$MFT` fails with a message naming the candidates. The zip rules of ADR 0024 hold (tests with a zip bomb and a `../` entry). Synthetic layouts in tests, no evidence. Output byte-identical whether the input is a directory or the same files zipped.
-  - Out of scope: `$SDS` and `$Boot` use (P4-11), E01/VHDX images, multi-volume collections.
+- [x] **P4-1 Zip input** (`cli`, module `zip_input`; ADR 0024; M1, M2)
+  - Done when: `-i` accepts a raw `$MFT` (as today) or a zip (`mozu collect`, Velociraptor). In a zip, `$MFT` and `$J` are found by entry file name alone (`$MFT`; `$J` or `$UsnJrnl:$J`; `%XX` decoded first), whatever the folders above them, and read as streams without extracting. A missing or ambiguous `$MFT` (or ambiguous `$J`) fails with a message naming the candidates. `--usn` with a zip is refused. The zip rules of ADR 0024 hold (tests with a zip bomb and an encrypted entry). Synthetic zips in tests, no evidence. Output byte-identical to `-i <$MFT> --usn <$J>` on the same files. `docs/usecases.md` updated.
+  - Out of scope: directory input (KAPE and FTK Imager output is analyzed by passing `$MFT` and `$J` as files), reading `meta.json` (the item that uses a field reads it), per-tool layouts, temporary files, `$SDS` and `$Boot` use (P4-11), E01/VHDX images, multi-volume collections.
 - [ ] **P4-1b `analyze --collect`** (`cli`; after P4-1; product.md §4 "collection to report ≤ 30 min", P2)
   - Done when: `mozu analyze --collect <VOL> [analyze flags]` writes the zip exactly as `mozu collect -v <VOL>` (default name, never overwrites, kept) and then analyzes it; outputs are byte-identical to `mozu analyze -i <that zip>` with the same flags; `--collect` and `-i` are mutually exclusive and one is required; `--usn` is refused with `--collect`; flag errors (window, rules, baseline, output collisions incl. the zip path) fail before collection starts; off Windows it fails like `collect` and writes nothing; the Windows CI job runs it and compares its outputs with `analyze -i`.
   - Out of scope: a flag for the zip path, deleting the zip, `collect --analyze`, progress output, analysis without a zip on disk.
@@ -289,19 +289,22 @@ Track A: input
   - Out of scope: detection on ranges, extent offsets in outputs.
 
 Track B: baseline
-- [ ] **P4-3 Baseline from a clean `$MFT`** (`baseline`, `cli`; ADR P4-0a)
-  - Done when: `mozu baseline build --mft <$MFT | collection> -o <file>` builds a baseline from in-use file paths with the same normalization as analysis; output byte-identical across runs; the file header of ADR P4-0a is written and read (old header-less files refused with a message); `--vwr` keeps working and writes the same header with the metadata given on the command line.
+- [x] **P4-3 Baseline from a clean `$MFT`** (`baseline`, `cli`; ADR 0027, ADR 0028; after ADR P4-0b and P4-1)
+  - Done when: `mozu baseline build --mft <$MFT | collection> -o <file>` builds a baseline from in-use file paths with the same normalization as analysis; output byte-identical across runs; the file header of ADR P4-0a is written and read (old header-less files refused with a message); `--vwr` keeps working and writes the same header, inferred from the CSV's paths (ADR P4-0b); no other new flag.
   - Out of scope: `auto` selection, release packaging.
 - [ ] **P4-4 Normalization for updated images** (`baseline`; viewer-review.md R-1)
-  - Done when: versioned folders of WindowsApps packages, Edge and Defender platform updates normalize to placeholders (one unit test each, look-alike names that must not normalize); normalization version bumped (old baselines refused); on Simulated-Case-1 and the Windows VM the outside-baseline share in the window is re-measured against the < 5 % target and recorded in `docs/research/baseline-poc.md`.
-  - Out of scope: rule exclusions for the VC++ runtime (judge them by the baseline, not by rules).
-- [ ] **P4-5 `--baseline auto` and nearest build** (`baseline`, `analyze`, `cli`, `report`; ADR P4-0b)
+  - Done when: a Defender platform folder (`4.18.24090.11-0`: a rule 4 version with a `-<number>` suffix) normalizes to the version placeholder, with look-alike names that must not; WindowsApps package and Edge version folders, which rule 4 already covers, each have a unit test that shows it; normalization version bumped (old baselines refused).
+  - Out of scope: rule exclusions for the VC++ runtime (judge them by the baseline, not by rules); new rules for WindowsApps or Edge; measuring the outside-baseline share (P4-6, P4-6b).
+- [ ] **P4-5 `--baseline auto` and nearest build** (`baseline`, `analyze`, `cli`, `report`; ADR 0028)
   - Done when: `--baseline auto` picks, from a baselines directory, the file with the host's edition and language and the same build, nearest UBR at or below the host's (else nearest above); Summary shows the chosen file, its metadata and the host's inferred build, and warns on no match (analysis then runs without a baseline). `--baseline <file>` still works and is checked against the host the same way (warning, not failure). Unit tests for the selection order.
   - Out of scope: downloading baselines.
-- [ ] **P4-6 Ready-made baselines** (data; human builds the VMs)
-  - Done when: baselines for Win10 22H2, Win11 24H2 and Win11 25H2 x64, en-US and ja-JP, Pro, built by P4-3 from updated VMs; each recorded (build, UBR, source, SHA-256) in `docs/research/baseline-poc.md`; outside-baseline share on a used VM of each build recorded.
-  - Out of scope: Server and other editions (product.md §4 out of scope).
-  - Human steps: install and update the six VMs, run `mozu collect`, keep the zips outside the repo.
+- [ ] **P4-6 Ready-made baselines** (data; human runs the `mozu-baselines` job; ADR 0027; after P4-4)
+  - Done when: baselines for the Windows Server builds and languages chosen at H1, built by P4-3 from new EC2 instances of license-included AMIs as published; each recorded (build, UBR, source, SHA-256) in `docs/research/baseline-poc.md`; outside-baseline share on a used instance of each build recorded.
+  - Out of scope: client editions (Windows 10/11; product.md §4), Windows Update before collection.
+  - Human steps: run the `mozu-baselines` job; the collections stay in its storage, outside the repo.
+- [ ] **P4-6b Re-measure Simulated-Case-1** (measurement; viewer-review.md R-1; after P4-4)
+  - Done when: the outside-baseline share in the window on Simulated-Case-1, with a baseline of its edition built by P4-3, is re-measured against the < 5 % target and recorded in `docs/research/baseline-poc.md`.
+  - Out of scope: changing rules or normalization from the result (a new item).
 - [ ] **P4-7 Baseline build CI** (`.github/workflows` or the `mozu-baselines` repo per ADR P4-0a)
   - Done when: from the stored collections, CI rebuilds every baseline and checks the result byte-identical to the released file; a baseline release lists build, UBR and SHA-256.
   - Out of scope: building the VMs in CI (GitHub runners are Server only).
@@ -359,7 +362,7 @@ Track D: report
 
 Track E: measurement and gate
 - [ ] **P4-19 Accuracy measurement** (`xtask`; ADR P4-0f)
-  - Done when: `xtask accuracy` as in the ADR, with unit tests on synthetic labels; results per corpus host recorded in `docs/research/accuracy.md` against the ≥ 80 % target, with each missed label explained (no evidence-derived names beyond what the ADR allows); per-rule hit counts on the clean VMs of P4-6 and the local hosts, as the measured input for ADR 0016 levels (statistics stay in this record, never in the report).
+  - Done when: `xtask accuracy` as in the ADR, with unit tests on synthetic labels; results per corpus host recorded in `docs/research/accuracy.md` against the ≥ 80 % target, with each missed label explained (no evidence-derived names beyond what the ADR allows); per-rule hit counts on the clean instances of P4-6 and the local hosts, as the measured input for ADR 0016 levels (statistics stay in this record, never in the report).
   - Out of scope: tuning rules inside this item (follow-up items name the gap).
 - [ ] **P4-20 Performance with `$J`** (`xtask`; extends P1-6)
   - Done when: the synthetic generator also writes a 32 MB `$J`; `mozu analyze` on 1 GB `$MFT` + 32 MB `$J` with all own rules and a baseline is ≤ 1 min and ≤ 2 GB peak RSS on the Mac, recorded in `docs/research/baseline-poc.md`.

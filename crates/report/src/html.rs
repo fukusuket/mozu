@@ -428,6 +428,17 @@ mod tests {
     use ntfs_types::{FileRef, NtfsName};
     use std::collections::BTreeSet;
 
+    /// Rows every VWR fixture needs for the baseline header (ADR 0028): edition, kernel, language.
+    const FACT_ROWS: &str = r#""","","C:\Windows\System32\spp\tokens\skus\FixtureEdition\x.xrm-ms"
+"","","C:\Windows\WinSxS\amd64_microsoft-windows-os-kernel_31bf3856ad364e35_10.0.26100.1742_none_0\ntoskrnl.exe"
+"","","C:\Windows\System32\en-US\x.dll.mui"
+"#;
+    /// The same fact lines for a VWR fixture that has only a `FullName` column.
+    const FACT_NAMES: &str = r#""C:\Windows\System32\spp\tokens\skus\FixtureEdition\x.xrm-ms"
+"C:\Windows\WinSxS\amd64_microsoft-windows-os-kernel_31bf3856ad364e35_10.0.26100.1742_none_0\ntoskrnl.exe"
+"C:\Windows\System32\en-US\x.dll.mui"
+"#;
+
     type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
     const PROVENANCE: Provenance = Provenance {
@@ -753,7 +764,9 @@ mod tests {
 
     #[test]
     fn with_a_window_only_rows_in_it_are_listed_and_counted() -> Result<()> {
-        let vwr = "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"x.txt\",\"C:\\x.txt\"\n";
+        let vwr = format!(
+            "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"x.txt\",\"C:\\x.txt\"\n{FACT_ROWS}"
+        );
         let mut file_bytes = Vec::new();
         baseline::build(vwr.as_bytes(), &mut file_bytes)?;
         let baseline = baseline::Baseline::load(file_bytes)?;
@@ -897,7 +910,9 @@ mod tests {
 
     #[test]
     fn an_edition_missing_from_the_baseline_is_warned_about() -> Result<()> {
-        let vwr = "\"FullName\"\n\"C:\\Windows\\System32\\spp\\tokens\\skus\\ServerStandardEval\\x.xrm-ms\"\n";
+        let vwr = format!(
+            "\"FullName\"\n\"C:\\Windows\\System32\\spp\\tokens\\skus\\ServerStandardEval\\x.xrm-ms\"\n{FACT_NAMES}"
+        );
         let mut file_bytes = Vec::new();
         baseline::build(vwr.as_bytes(), &mut file_bytes)?;
         let baseline = Baseline::load(file_bytes)?;
@@ -972,7 +987,9 @@ mod tests {
 
     #[test]
     fn findings_and_outside_items_carry_their_folder() -> Result<()> {
-        let vwr = "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"x.txt\",\"C:\\x.txt\"\n";
+        let vwr = format!(
+            "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"x.txt\",\"C:\\x.txt\"\n{FACT_ROWS}"
+        );
         let mut file_bytes = Vec::new();
         baseline::build(vwr.as_bytes(), &mut file_bytes)?;
         let baseline = baseline::Baseline::load(file_bytes)?;
@@ -1027,7 +1044,9 @@ mod tests {
 
     #[test]
     fn findings_and_outside_items_carry_fn_created() -> Result<()> {
-        let vwr = "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"x.txt\",\"C:\\x.txt\"\n";
+        let vwr = format!(
+            "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"x.txt\",\"C:\\x.txt\"\n{FACT_ROWS}"
+        );
         let mut file_bytes = Vec::new();
         baseline::build(vwr.as_bytes(), &mut file_bytes)?;
         let baseline = baseline::Baseline::load(file_bytes)?;
@@ -1071,7 +1090,9 @@ mod tests {
 
     #[test]
     fn outside_lists_only_outside_baseline_files_newest_first() -> Result<()> {
-        let vwr = "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"x.txt\",\"C:\\x.txt\"\n";
+        let vwr = format!(
+            "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"x.txt\",\"C:\\x.txt\"\n{FACT_ROWS}"
+        );
         let mut file_bytes = Vec::new();
         baseline::build(vwr.as_bytes(), &mut file_bytes)?;
         let baseline = baseline::Baseline::load(file_bytes)?;
@@ -1102,7 +1123,9 @@ mod tests {
 
     #[test]
     fn outside_files_carry_whether_they_are_deleted() -> Result<()> {
-        let vwr = "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"x.txt\",\"C:\\x.txt\"\n";
+        let vwr = format!(
+            "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"x.txt\",\"C:\\x.txt\"\n{FACT_ROWS}"
+        );
         let mut file_bytes = Vec::new();
         baseline::build(vwr.as_bytes(), &mut file_bytes)?;
         let baseline = baseline::Baseline::load(file_bytes)?;
@@ -1131,7 +1154,9 @@ mod tests {
 
     #[test]
     fn attacker_names_never_reach_the_markup() -> Result<()> {
-        let vwr = "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"x.txt\",\"C:\\x.txt\"\n";
+        let vwr = format!(
+            "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"x.txt\",\"C:\\x.txt\"\n{FACT_ROWS}"
+        );
         let mut file_bytes = Vec::new();
         baseline::build(vwr.as_bytes(), &mut file_bytes)?;
         let baseline = baseline::Baseline::load(file_bytes)?;

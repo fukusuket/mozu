@@ -401,6 +401,12 @@ mod tests {
     use mft_parse::{Diagnostic, Entry, FileName, Namespace};
     use ntfs_types::{FileRef, Filetime, NtfsName};
 
+    /// Rows every VWR fixture needs for the baseline header (ADR 0028): edition, kernel, language.
+    const FACT_ROWS: &str = r#""","","C:\Windows\System32\spp\tokens\skus\FixtureEdition\x.xrm-ms"
+"","","C:\Windows\WinSxS\amd64_microsoft-windows-os-kernel_31bf3856ad364e35_10.0.26100.1742_none_0\ntoskrnl.exe"
+"","","C:\Windows\System32\en-US\x.dll.mui"
+"#;
+
     fn units(s: &str) -> Vec<u16> {
         s.encode_utf16().collect()
     }
@@ -569,7 +575,9 @@ mod tests {
 
     #[test]
     fn writes_the_baseline_status() -> Result<(), Box<dyn std::error::Error>> {
-        let vwr = "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"x.txt\",\"C:\\x.txt\"\n";
+        let vwr = format!(
+            "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"x.txt\",\"C:\\x.txt\"\n{FACT_ROWS}"
+        );
         let mut file = Vec::new();
         baseline::build(vwr.as_bytes(), &mut file)?;
         let baseline = baseline::Baseline::load(file)?;
@@ -1049,7 +1057,9 @@ mod tests {
     #[test]
     fn usn_rows_write_their_baseline_status_and_findings() -> Result<(), Box<dyn std::error::Error>>
     {
-        let vwr = "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\Users\",\"a.txt\",\"C:\\Users\\a.txt\"\n";
+        let vwr = format!(
+            "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\Users\",\"a.txt\",\"C:\\Users\\a.txt\"\n{FACT_ROWS}"
+        );
         let mut file = Vec::new();
         baseline::build(vwr.as_bytes(), &mut file)?;
         let baseline = baseline::Baseline::load(file)?;

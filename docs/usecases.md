@@ -14,11 +14,11 @@ Recipes for the current CLI. Setup: [quickstart.md](quickstart.md). Users: [prod
 
 ## U1 First look after an incident
 
-1. **Collect** with `mozu collect` on the host (Windows, administrator), or the raw `$MFT` and `$UsnJrnl:$J` with KAPE, Velociraptor or FTK Imager. Extract them as plain files (zip and collection directories are not read yet).
+1. **Collect** with `mozu collect` on the host (Windows, administrator) or Velociraptor: `-i` reads their zip as is. With KAPE or FTK Imager, pass the raw `$MFT` and `$UsnJrnl:$J` as files (`-i '$MFT' --usn '$J'`); directories are not read.
 2. **Baseline:** use one of the same edition (client vs Server). The Summary warns on a mismatch.
 3. **Run** with a window around the alert, in the host's UTC offset:
    ```sh
-   mozu analyze -i '$MFT' --usn '$J' --baseline win11-24h2.fst --rules testdata/rules \
+   mozu analyze -i PC-042.zip --baseline win11-24h2.fst --rules testdata/rules \
      --from 2026-09-28 --to 2026-10-02 --tz +09:00 -o PC-042.html
    ```
 4. **Open** `PC-042.html` → Summary → click the critical/high count → Findings.
@@ -76,15 +76,17 @@ Rules that cannot match are skipped and listed with the reason in `*.skipped-rul
 
 ## U7 Own baseline
 
-Export a clean install of the same edition with VanillaWindowsReference. The CSV needs a `FullName` column; only `C:\` entries are used.
+Collect a clean, updated host of the same edition with `mozu collect` and build from its in-use files, or export one with VanillaWindowsReference (a `FullName` column; only `C:\` entries are used).
 
 ```sh
+mozu baseline build --mft golden.zip -o golden.fst      # or a raw $MFT
 mozu baseline build --vwr golden-image.csv -o golden.fst
-mozu analyze -i '$MFT' --baseline golden.fst -o report.html
+mozu analyze -i PC-042.zip --baseline golden.fst -o report.html
 ```
 
 Keep in mind:
-- The `.fst` stores no edition or build. The report shows its filename; the edition warning is a folder-based check, not a build match.
+- The `.fst` records the edition, build, UBR and language read from the input's folders ([ADR 0028](adr/0028-host-build-and-language-from-mft.md)); the build fails when one is missing. The report shows its filename; the edition warning is a folder-based check, not a build match.
+- Files built by an older mozu are refused; rebuild them.
 - A VWR export can miss files. "Outside baseline" is a lead, not evidence of compromise.
 
 Ready-made baselines and `--baseline auto` come in Phase 4.
@@ -92,4 +94,4 @@ Ready-made baselines and `--baseline auto` come in Phase 4.
 ## Not covered
 
 - From NTFS metadata: creating user or process, execution, file content, activity older than the USN journal ([product.md §1](product.md#1-problem)).
-- Not built yet: zip/collection input, Timeline and File detail screens, correlation rules, en/ja ([plan.md](plan.md) Phase 4).
+- Not built yet: collection directory input, Timeline and File detail screens, correlation rules, en/ja ([plan.md](plan.md) Phase 4).

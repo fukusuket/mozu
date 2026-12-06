@@ -349,6 +349,12 @@ mod tests {
     use mft_parse::{FileName, Namespace};
     use ntfs_types::{FileRef, Filetime, NtfsName};
 
+    /// Rows every VWR fixture needs for the baseline header (ADR 0028): edition, kernel, language.
+    const FACT_ROWS: &str = r#""","","C:\Windows\System32\spp\tokens\skus\FixtureEdition\x.xrm-ms"
+"","","C:\Windows\WinSxS\amd64_microsoft-windows-os-kernel_31bf3856ad364e35_10.0.26100.1742_none_0\ntoskrnl.exe"
+"","","C:\Windows\System32\en-US\x.dll.mui"
+"#;
+
     fn entry(number: u64, parent: u64, name: &str) -> Entry {
         Entry {
             file_ref: FileRef::from_raw(number | (1 << 48)),
@@ -507,7 +513,9 @@ mod tests {
 
     #[test]
     fn files_with_a_resolved_path_get_a_baseline_status() -> Result<(), baseline::Error> {
-        let vwr = "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"a.txt\",\"C:\\a.txt\"\n";
+        let vwr = format!(
+            "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\\",\"a.txt\",\"C:\\a.txt\"\n{FACT_ROWS}"
+        );
         let mut file = Vec::new();
         baseline::build(vwr.as_bytes(), &mut file)?;
         let baseline = Baseline::load(file)?;
@@ -972,7 +980,9 @@ mod tests {
     #[test]
     fn usn_rows_of_files_with_a_known_path_get_a_baseline_status()
     -> Result<(), Box<dyn std::error::Error>> {
-        let vwr = "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\Users\",\"a.txt\",\"C:\\Users\\a.txt\"\n";
+        let vwr = format!(
+            "\"DirectoryName\",\"Name\",\"FullName\"\n\"C:\\Users\",\"a.txt\",\"C:\\Users\\a.txt\"\n{FACT_ROWS}"
+        );
         let mut file = Vec::new();
         baseline::build(vwr.as_bytes(), &mut file)?;
         let baseline = Baseline::load(file)?;
