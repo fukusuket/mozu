@@ -156,4 +156,4 @@ All crates below are implemented. `report`'s viewer (`viewer.js`) is plain JS te
 | `cli` | `analyze`, `collect`, `baseline build`; time-window parsing, atomic outputs | analyze, baseline, collector (Windows), detect, mft-parse, ntfs-types, report, resolve, sigma, usn-parse | `clap`, `anyhow`, `rawzip`, `flate2` (zip input, ADR 0024) |
 | `xtask` | Deterministic synthetic `$MFT` for gate measurements | — | — |
 
-Repository plan: this one (code, AGPL-3.0); `mozu-rules` (Sigma rules + `explain/{en,ja}/`, DRL 1.1); `mozu-baselines` (fst files + generation CI). The current implementation in this repository does not consume the latter two yet.
+Repository plan: this one (code, AGPL-3.0); `mozu-rules` (Sigma rules + `explain/{en,ja}/`, DRL 1.1); `mozu-baselines` (fst files + generation CI, [ADR 0026](adr/0026-baselines-repository.md)). The current implementation in this repository does not consume the latter two yet.
