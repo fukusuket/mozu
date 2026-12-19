@@ -25,7 +25,7 @@ Out of reach from NTFS metadata (stated in the UI): who or which process created
 | | Persona | Need |
 |---|---|---|
 | **Primary** | IT admin at a small/mid company, not a security specialist, first responder to ransomware or an EDR alert | Collect from USB, open a report, understand the next step without NTFS knowledge |
-| Secondary | In-house CSIRT/SOC (non-vendor) | Consistent rules and baselines across hosts; merge with Hayabusa timelines |
+| Secondary | In-house CSIRT/SOC (non-vendor) | Consistent rules and baselines across hosts; use next to Hayabusa |
 | Secondary | Security staff with little budget (public sector, education, healthcare, small MSPs) | Free; subtract their own golden image |
 | Tertiary | DFIR professionals | Drill down to raw records; CSV/JSONL export |
 
@@ -43,7 +43,7 @@ Design priority: the primary user must never get stuck. Expert detail goes into 
 | Explains matches | Yes | No | Partly | Yes | Partly |
 | Status | New | Active | Archived 2026-07 | Active | Paid |
 
-Relationship to Hayabusa: complementary. Hayabusa extracts events from logs; this tool extracts files and file activity from the filesystem. Output columns are aligned so timelines can be merged.
+Relationship to Hayabusa: complementary. Hayabusa extracts events from logs; this tool extracts files and file activity from the filesystem.
 
 ## 4. MVP
 
@@ -53,15 +53,15 @@ Relationship to Hayabusa: complementary. Hayabusa extracts events from logs; thi
 |---|---|
 | M1 | `collect`: single Windows x64 exe; reads the raw volume; writes `$MFT`, `$J`, `$Boot`, `$SDS`, `meta.json` into one zip |
 | M2 | `analyze` also accepts files collected by KAPE, Velociraptor or FTK Imager |
-| M3 | Parse `$MFT` and USN V2/V3/V4 |
+| M3 | Parse `$MFT` and USN V2/V3; V4 records are reported, not parsed |
 | M4 | Path resolution with sequence checks and Rewind; each path is `resolved` / `inferred` / `unknown` |
-| M5 | Baseline diff for Win10 22H2 and Win11 24H2/25H2 x64 (en, ja); nearest-build fallback |
-| M6 | Sigma detection incl. `event_count` and `temporal_ordered` correlations |
+| M5 | Baseline diff against a file chosen by the user: built with `baseline build`, or a ready-made Windows Server one |
+| M6 | Sigma detection with single-event rules |
 | M7 | `--from/--to` filters the view (detection always runs on everything); warn when the window is not covered by the USN journal |
-| M8 | Self-contained HTML: Summary, Findings, Outside-baseline files, Timeline, File detail (en/ja) |
-| M9 | `findings.jsonl` and `timeline.csv` compatible with Hayabusa/Takajo timelines |
+| M8 | Self-contained HTML: Summary, Findings, Outside-baseline files |
+| M9 | CSV and JSONL with every row, for the user's own tools |
 
-Out of scope for MVP: released client (Windows 10/11) baselines (clients use VanillaWindowsReference CSV; released baselines are Windows Server, [ADR 0027](adr/0027-baseline-file-header-and-mft-source.md)), baseline sources other than the supported VanillaWindowsReference CSV, `$MFT` and released baseline database, multi-host comparison, YARA, WASM, server mode, `$LogFile`, non-NTFS.
+Out of scope for MVP: released client (Windows 10/11) baselines (clients use VanillaWindowsReference CSV; released baselines are Windows Server, [ADR 0027](adr/0027-baseline-file-header-and-mft-source.md)), baseline sources other than the supported VanillaWindowsReference CSV, `$MFT` and released baseline database, automatic baseline selection or download, correlation rules, Timeline and File detail screens, Japanese UI, Hayabusa/Takajo output format, owner SID, multi-host comparison, YARA, WASM, server mode, `$LogFile`, non-NTFS.
 
 | Success criterion | Target |
 |---|---|
@@ -69,36 +69,18 @@ Out of scope for MVP: released client (Windows 10/11) baselines (clients use Van
 | Collected size (compressed) | ≤ 100 MB |
 | Analysis of 1 GB `$MFT` + 32 MB `$J` | ≤ 1 min, ≤ 2 GB RAM |
 | Outside-baseline entries in the window | < 5 % of all entries |
-| Attack-related files shown (Findings or Outside-baseline) on the attack corpus | ≥ 80 % |
 | Non-experts reach the report using only the manual | Usability test, ≥ 3 people |
 
-## 5. Target CLI (Phase 4)
+## 5. CLI
 
-This is the MVP interface, not the current command set; the rest comes in Phase 4. Today the implemented commands are `collect` as shown (Windows), `analyze` with a raw `$MFT`/optional raw `$J` or a zip from `mozu collect` or Velociraptor, and `baseline build`; see the [quick start](quickstart.md) and [current use cases](usecases.md).
-
-```
-mozu collect   [-v C:] [-o collection.zip]
-mozu analyze   (-i <collection.zip | dir> | --collect C:) [--from DATE] [--to DATE] [--tz +09:00]
-               [--baseline auto|<name>] [--lang en|ja] [--mask-users]
-               [-o report.html] [--jsonl timeline.jsonl] [--csv timeline.csv]
-mozu baseline  list | update
-mozu rules     list | update
-```
+Complete for the MVP; no further commands or flags are planned. Recipes: [usecases.md](usecases.md).
 
 ```
-$ mozu analyze -i PC-042.zip --from 2026-09-28 --to 2026-10-02 -o PC-042.html
-[1/6] Ingest     $MFT 626,688 records (3 corrupt, skipped)  $J 1,203,551 records
-[2/6] Resolve    resolved 99.2% / inferred 0.6% / unknown 0.2%
-[3/6] Baseline   Win11 24H2 26100.4061 -> nearest 26100.3915
-                 outside baseline 9,412 (1.5%), 418 in window
-[4/6] Detect     214 rules, 41 files matched
-[5/6] Window     2026-09-28 .. 2026-10-02 (+09:00)
-                 USN coverage 2026-09-14 .. 2026-10-03 (window covered)
-[6/6] Report     PC-042.html (7.9 MB)
-
-critical  Event Log File Deleted          2026-10-01 02:13  C:\Windows\System32\winevt\Logs\Security.evtx
-high      System Binary Outside System32  2026-09-30 23:43  C:\ProgramData\svchost.exe
-...
+mozu collect        [-v C:] [-o collection.zip]
+mozu analyze        -i <$MFT | collection.zip> [--usn <$J>] [--baseline <file>] [--rules <dir>]...
+                    [--from DATE] [--to DATE] [--tz +09:00]
+                    [-o report.html] [--csv timeline.csv] [--jsonl timeline.jsonl]
+mozu baseline build (--vwr <csv> | --mft <$MFT | collection.zip>) -o <file>
 ```
 
 If the window is not fully covered by USN, warn: "No USN data before 2026-09-25; absence of findings in that range does not mean nothing happened."
@@ -107,23 +89,9 @@ If the window is not fully covered by USN, warn: "No USN data before 2026-09-25;
 
 | Screen | Content |
 |---|---|
-| Summary | Host, OS build, window, USN coverage, baseline used; labeled counts (critical, high, outside-baseline in window, deleted `.evtx`); key events; activity sparkline; "what this report cannot tell you" |
+| Summary | Edition, window, USN coverage, baseline used; labeled counts (critical, high, outside-baseline in window, deleted `.evtx`); key events; "what this report cannot tell you" |
 | Findings | Level → time; filters by level, rule, window, facts |
-| Outside-baseline files | All outside-baseline files in the window, grouped by top-most directory not in the baseline (P4-15) |
-| Timeline | USN events and MFT timestamps for findings and outside-baseline files |
-| File detail | Matched rules with condition and evidence; explanation, limits, recommended checks; USN lifecycle; `$SI`/`$FN` timestamps; raw record reference |
-
-```
-C:\ProgramData\svchost.exe
-Outside baseline · path: resolved · seen in MFT and USN · owner S-1-5-32-544
- high  System Binary Outside System32   TargetFilename|endswith '\svchost.exe' and not under System32/SysWOW64
- Why    svchost.exe normally exists only in System32; placing a system name elsewhere is a common masquerade.
- Limits NTFS metadata cannot show content, creating process, or execution.
- Check  Collect the file and hash it; check Prefetch, services, EDR telemetry.
- USN    23:43:18 FILE_CREATE · 23:43:20 BASIC_INFO_CHANGE
- Times  $SI created 2021-06-05 12:10   $FN created 2026-09-30 23:43   (SI<FN, zero sub-seconds)
- Raw    $MFT entry 184,203 seq 4 @0x0B3E2C00
-```
+| Outside-baseline files | All outside-baseline files in the window, counted per folder |
 
 Severity is shown as text, not color alone. Filter state is kept in the URL hash.
 
@@ -131,7 +99,7 @@ Severity is shown as text, not color alone. Filter state is kept in the URL hash
 
 | # | Question | Current leaning |
 |---|---|---|
-| 2 | Baseline granularity | Per build and language, nearest UBR fallback ([ADR 0027](adr/0027-baseline-file-header-and-mft-source.md)) |
+| 2 | Baseline granularity | Per build and language, chosen by the user ([ADR 0027](adr/0027-baseline-file-header-and-mft-source.md)) |
 | 3 | Rule level criteria | Based on false-positive tolerance; see [ADR 0016](adr/0016-rule-levels-by-false-positive-tolerance.md) |
 | 4 | Collector code signing | Sign from MVP |
 | 5 | Report size limit for file servers | MVP targets clients; spill out-of-window data to CSV |

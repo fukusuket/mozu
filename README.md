@@ -50,7 +50,7 @@ Every step in detail: [quick start](docs/quickstart.md).
 
 ## Not yet
 
-Reading the zip or a collection directory directly (extract it first), ready-made baselines, correlation rules, Timeline and File detail screens, Japanese UI (Phase 4). USN V4 records are reported, not parsed.
+Ready-made Windows Server baselines (Phase 4). USN V4 records are reported, not parsed.
 
 ## Docs
 

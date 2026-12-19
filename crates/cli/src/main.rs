@@ -563,19 +563,23 @@ fn build_baseline_from_mft(input: &Path, out: &Path) -> anyhow::Result<()> {
     let records = mft_parse::records(BufReader::new(mft))?;
     let record_size = records.record_size();
     let entries = mft_parse::merge_extensions(records.collect::<Result<Vec<_>, _>>()?, record_size);
+    let resolver = resolve::Resolver::new(&entries);
     let mut builder = baseline::Builder::default();
-    for row in analyze::rows(&entries, &[], None, None, None) {
-        let resolve::Resolution::Resolved(segments) = &row.resolution else {
-            continue;
-        };
-        if !row.entry.in_use {
-            continue;
+    for entry in entries.iter().filter(|entry| entry.in_use) {
+        if let resolve::Resolution::Resolved(segments) = resolver.path(entry) {
+            let units: Vec<&[u16]> = segments.iter().map(|s| s.units()).collect();
+            if entry.is_dir {
+                builder.add_dir(&units);
+            } else {
+                builder.add_file(&units);
+            }
         }
-        let units: Vec<&[u16]> = segments.iter().map(|s| s.units()).collect();
-        if row.entry.is_dir {
-            builder.add_dir(&units);
-        } else {
-            builder.add_file(&units);
+        // The path above is one of a file's hard links; the language may show in another.
+        for link in resolver.paths(entry).filter(|_| !entry.is_dir) {
+            if let resolve::Resolution::Resolved(segments) = link {
+                let units: Vec<&[u16]> = segments.iter().map(|s| s.units()).collect();
+                builder.add_link(&units);
+            }
         }
     }
     let (pending, file) = AtomicOutput::create(out)?;

@@ -10,7 +10,7 @@ Current phase: **2** (gate pending); Phase 3 runs alongside, as it does not depe
 | 1 (v0.1) | Walking skeleton: `$MFT` → baseline (VanillaWindowsReference Win11 24H2) → a few Sigma rules → minimal HTML + CSV | Outside-baseline files in the window < 10 % of all files on a real host; 1 GB `$MFT` in ≤ 1 min, ≤ 2 GB RAM | 2–3 wk |
 | **2 (v0.2)** | USN + Rewind, facts, time window, own generic rules + loading external rule sets, viewer (Summary, Findings, Outside-baseline) | A non-expert decides the next step from a report; Rewind resolution ≥ usnjrnl_rewind | 4–6 wk |
 | 3 (v0.3) | `collect`: `collector` crate, zip with `meta.json` (independent of the Phase 1–2 gates) | On the Windows VM: zip ≤ 100 MB, files match `meta.json`, extracted `$MFT`/`$J` analyze without a fatal error | 1–2 wk |
-| 4 (v0.4, MVP) | Zip/directory input, own baseline CI, Win10 22H2 / Win11 25H2, correlations, Timeline, File detail, en/ja, accuracy CI | MVP success criteria in [product.md §4](product.md#4-mvp) | 6–8 wk |
+| 4 (v0.4, MVP) | Zip input, ready-made Windows Server baselines, one finding per file, Summary guidance, manual | MVP success criteria in [product.md §4](product.md#4-mvp) | to re-estimate |
 
 ## Phase 0
 
@@ -231,25 +231,26 @@ Goal: M1 of [product.md §4](product.md#4-mvp): `mozu collect` on a live Windows
   - Out of scope: adding anything.
 - [ ] **P3-R Release workflow** (`.github/workflows/release.yml`; [ADR 0025](adr/0025-release-workflow.md); ADR 0007 P9; product.md P3)
   - Done when: a `v*` tag push or `workflow_dispatch` with `tag` builds `x86_64-pc-windows-msvc`, `aarch64-apple-darwin` and `x86_64-unknown-linux-musl` archives (binary, `rules/`, `LICENSE`, `NOTICE`, `README.md`), `SHA256SUMS` and a provenance attestation per archive, then, after `release` environment approval, a draft release for the tag; the run fails if the tag differs from `mozu --version`, a binary contains a runner path, or `mozu.exe` (static CRT) names `vcruntime140.dll`; each extracted binary analyzes a synthetic `$MFT` with the bundled `rules/`; `permissions: {}` at the top and write permissions only in the attest and draft jobs; `--locked`, no cache; zizmor passes.
-  - Out of scope: code signing (ADR 0024, v0.4), crates.io, baselines (P4-6/P4-7), Windows ARM64, installers, Homebrew/winget, the version bump, a changelog, renaming rules or changing their `status`, quickstart download steps.
+  - Out of scope: code signing (ADR 0024, v0.4), crates.io, baselines (P4-6), Windows ARM64, installers, Homebrew/winget, the version bump, a changelog, renaming rules or changing their `status`, quickstart download steps.
   - Human steps: create the `release` environment with the maintainer as required reviewer; bump the workspace version to `0.3.0`; push the tag or run the workflow; check and publish the draft; run `gh attestation verify` on one archive.
 - [ ] **P3-G Gate material**
   - Done when: on the Windows VM, collection time, peak memory (the whole `$MFT` is held in memory), zip size, the CRC32 and size check and the analysis of the extracted files are recorded in `docs/research/collect.md`. The human runs it again if needed and ticks the gate.
   - Out of scope: optimization beyond the gate.
 
-## Phase 4 (v0.4, MVP): input, baselines, correlations, File detail
+## Phase 4 (v0.4, MVP): input, baselines, report
 
 Goal: the rest of the MVP of [product.md §4](product.md#4-mvp): the primary user runs `mozu analyze` on the zip from `mozu collect` with a matching ready-made baseline and decides the next step from one HTML report. Each slice keeps `mozu analyze` working end to end. Gate (H4): the MVP success criteria in product.md §4, measured by P4-G.
 
-Starts after the Phase 1, 2 and 3 gates are ticked: P4-20 extends the P1-6 generator, track D builds on the P2-10 session, and P4-1 and P4-6 use the Phase 3 zip. Tracks A–D can run in parallel after their ADRs; E comes last. Viewer items draw on [research/viewer-review.md](research/viewer-review.md) (its Stage A leftovers U1–U4, U8 and Stage B).
+Starts after the Phase 1, 2 and 3 gates are ticked: P4-20 extends the P1-6 generator, track D builds on the P2-10 session, and P4-1 and P4-6 use the Phase 3 zip. Tracks A, B and D can run in parallel; E comes last.
+
+Item numbers missing below were dropped on 2026-12-19 to keep the tool simple; `docs/adr/` and `docs/research/` may still name them.
 
 | Track | Items | Product |
 |---|---|---|
-| A Input | P4-1, P4-1b, P4-2 | M2, M3 |
-| B Baseline | ADR P4-0a, ADR P4-0b, P4-3 – P4-7 | M5 |
-| C Detection | ADR P4-0c, P4-8 – P4-11, P4-24, P4-25 | M6, facts |
-| D Report | ADR P4-0d, ADR P4-0e, P4-12 – P4-18 | M8, M9 |
-| E Gate | ADR P4-0f, P4-19 – P4-21, P4-P, P4-G | §4 criteria |
+| A Input | P4-1 | M2 |
+| B Baseline | ADR P4-0a, ADR P4-0b, P4-3, P4-4, P4-4a, P4-4b, P4-6, P4-6b | M5 |
+| D Report | ADR P4-0d, P4-12, P4-16, P4-22, P4-23 | M8 |
+| E Gate | P4-20, P4-21, P4-P, P4-G | §4 criteria |
 
 Decisions before the first slice of each track (H2):
 - [x] **ADR P4-0a: baseline file and source** (track B; [ADR 0027](adr/0027-baseline-file-header-and-mft-source.md))
@@ -260,33 +261,15 @@ Decisions before the first slice of each track (H2):
   - Proposal: without `meta.json` (KAPE, Velociraptor, FTK input), infer the build and UBR from the highest `10.0.<build>.<ubr>` version among in-use `\Windows\WinSxS\amd64_microsoft-windows-os-kernel_*` folders, and the UI language from in-use `\Windows\System32\<ll-CC>\` folders; edition as P2-9e. The same for every input, `mozu collect` zips included (ADR 0024). Facts only; no guessing beyond these names.
   - Done when: ADR accepted.
   - Out of scope: registry parsing; a hand check on the local hosts (dropped by the maintainer; real data is first checked by P4-6, where a fact that cannot be inferred fails `baseline build --mft`).
-- [ ] **ADR P4-0c: correlations** (track C)
-  - Proposal: support `event_count` and `temporal_ordered` (M6) through `rsigma-eval`; other types stay skipped with a reason. Only USN events take part (they have an event time; `$MFT` rows do not). Time is whole seconds (ADR 0003 #3). A correlation finding is attached to each contributing row, with the correlation's own `level`; its `group-by` may use only emitted fields. Events are fed in USN order, so output stays byte-identical.
-  - Done when: ADR accepted.
-  - Out of scope: the code, new fields such as host or user.
 - [ ] **ADR P4-0d: a finding is a file** (track D; viewer-review.md U1)
   - Proposal: one Findings item per file (entry + sequence) with all its matched rules and USN events; its level is the highest matched level and its time the file's first event; order stays level → time; rows without an entry stay one per event; Summary counts become file counts. Nothing is scored. CSV/JSONL stay one row per record.
-  - Done when: ADR accepted. ADR 0023 accepted or rejected in the same review.
-  - Out of scope: the code.
-- [ ] **ADR P4-0e: Hayabusa/Takajo-compatible outputs** (track D; M9)
-  - Proposal: `--findings-jsonl` writes one object per finding with Hayabusa's JSONL timeline keys (`Timestamp`, `RuleTitle`, `Level`, `Computer`, `Channel` = `NTFS`, `EventID` = USN reason or `MFT`, `RecordID`, `Details`, `RuleID`), so Takajo and Timeline Explorer can merge it with Hayabusa output. Whether the existing `--csv` keeps its columns (recommended: yes; it is the full timeline) and how `Computer` is filled (`meta.json` host name, else empty).
-  - Done when: ADR accepted, field mapping checked against a current Hayabusa JSONL sample.
-  - Out of scope: the code, Hayabusa CSV profiles other than the default.
-- [ ] **ADR P4-0f: attack corpus and accuracy measurement** (track E)
-  - Proposal: the corpus is public images and generated hosts (Simulated-Case-1, Yamato, plus an Atomic Red Team run on a Win11 VM, tests as listed in [research/community-knowledge.md](research/community-knowledge.md)), kept outside the repo; for each host a label file lists the attack-related paths (written by the human, outside the repo). The Ransomware Tool Matrix tools used by ≥ 10 gangs (CC-BY-4.0, attributed) serve as a checklist of tool footprints to label; the labels stay outside the repo. `cargo run -p xtask -- accuracy <report.jsonl> <labels>` prints shown/missed per label (Findings or Outside-baseline). "Accuracy CI" means this check runs on demand on the maintainer's machine, not on GitHub (evidence never leaves it).
-  - Done when: ADR accepted, corpus and label owners named.
+  - Done when: ADR accepted.
   - Out of scope: the code.
 
 Track A: input
 - [x] **P4-1 Zip input** (`cli`, module `zip_input`; ADR 0024; M1, M2)
   - Done when: `-i` accepts a raw `$MFT` (as today) or a zip (`mozu collect`, Velociraptor). In a zip, `$MFT` and `$J` are found by entry file name alone (`$MFT`; `$J` or `$UsnJrnl:$J`; `%XX` decoded first), whatever the folders above them, and read as streams without extracting. A missing or ambiguous `$MFT` (or ambiguous `$J`) fails with a message naming the candidates. `--usn` with a zip is refused. The zip rules of ADR 0024 hold (tests with a zip bomb and an encrypted entry). Synthetic zips in tests, no evidence. Output byte-identical to `-i <$MFT> --usn <$J>` on the same files. `docs/usecases.md` updated.
-  - Out of scope: directory input (KAPE and FTK Imager output is analyzed by passing `$MFT` and `$J` as files), reading `meta.json` (the item that uses a field reads it), per-tool layouts, temporary files, `$SDS` and `$Boot` use (P4-11), E01/VHDX images, multi-volume collections.
-- [ ] **P4-1b `analyze --collect`** (`cli`; after P4-1; product.md §4 "collection to report ≤ 30 min", P2)
-  - Done when: `mozu analyze --collect <VOL> [analyze flags]` writes the zip exactly as `mozu collect -v <VOL>` (default name, never overwrites, kept) and then analyzes it; outputs are byte-identical to `mozu analyze -i <that zip>` with the same flags; `--collect` and `-i` are mutually exclusive and one is required; `--usn` is refused with `--collect`; flag errors (window, rules, baseline, output collisions incl. the zip path) fail before collection starts; off Windows it fails like `collect` and writes nothing; the Windows CI job runs it and compares its outputs with `analyze -i`.
-  - Out of scope: a flag for the zip path, deleting the zip, `collect --analyze`, progress output, analysis without a zip on disk.
-- [ ] **P4-2 USN V4** (`usn-parse`; M3)
-  - Done when: V4 range-tracking records are parsed (`FileRef`s, reason, USN, extent count) and counted on the Summary instead of being a `Diagnostic`; they give no event and no row (V3 records carry the same operation). Proptest and fuzz target cover V4. Synthetic V4 records from the test builder.
-  - Out of scope: detection on ranges, extent offsets in outputs.
+  - Out of scope: directory input (KAPE and FTK Imager output is analyzed by passing `$MFT` and `$J` as files), reading `meta.json` (the item that uses a field reads it), per-tool layouts, temporary files, `$SDS` and `$Boot` use, E01/VHDX images, multi-volume collections.
 
 Track B: baseline
 - [x] **P4-3 Baseline from a clean `$MFT`** (`baseline`, `cli`; ADR 0027, ADR 0028; after ADR P4-0b and P4-1)
@@ -295,9 +278,13 @@ Track B: baseline
 - [x] **P4-4 Normalization for updated images** (`baseline`; viewer-review.md R-1)
   - Done when: a Defender platform folder (`4.18.24090.11-0`: a rule 4 version with a `-<number>` suffix) normalizes to the version placeholder, with look-alike names that must not; WindowsApps package and Edge version folders, which rule 4 already covers, each have a unit test that shows it; normalization version bumped (old baselines refused).
   - Out of scope: rule exclusions for the VC++ runtime (judge them by the baseline, not by rules); new rules for WindowsApps or Edge; measuring the outside-baseline share (P4-6, P4-6b).
-- [ ] **P4-5 `--baseline auto` and nearest build** (`baseline`, `analyze`, `cli`, `report`; ADR 0028)
-  - Done when: `--baseline auto` picks, from a baselines directory, the file with the host's edition and language and the same build, nearest UBR at or below the host's (else nearest above); Summary shows the chosen file, its metadata and the host's inferred build, and warns on no match (analysis then runs without a baseline). `--baseline <file>` still works and is checked against the host the same way (warning, not failure). Unit tests for the selection order.
-  - Out of scope: downloading baselines.
+- [ ] **P4-4a Baseline from a real collection in CI** (`.github/workflows/ci.yml`; ADR 0027, ADR 0028; after P4-4, before the release that P4-6 uses; M5)
+  - Done when: on `windows-2022` and `windows-2025`, the `collect-windows` job builds a baseline from its `mozu collect` zip twice with the same SHA-256; the header's build equals the runner's OS build (edition, UBR and language are printed); `analyze --baseline` loads the file; zizmor passes and both jobs are green.
+  - Out of scope: `windows-11-arm` (ADR 0028 reads `amd64_` folders only), checking the UBR, publishing the file (a runner image is not a clean install), outside-baseline shares (P4-6).
+  - Human steps: push the branch and check the two jobs.
+- [ ] **P4-4b Language from hard-linked `.mui` files** (`resolve`, `baseline`, `cli`; ADR 0028; found by P4-4a: on real Server 2022 and 2025 runners `baseline build --mft` finds no language)
+  - Done when: `baseline build --mft` takes the language from every name of an in-use file, not only the shown one, so a `.mui` file named first under `WinSxS` and then under `System32\<ll-CC>` counts; a name whose parents do not resolve and a file not in use do not count; the baseline's keys are unchanged; the two P4-4a jobs pass. New `pub` items: `resolve::Resolver::paths`, `baseline::Builder::add_link`.
+  - Out of scope: hard links as baseline keys (ADR 0027; judge by the share P4-6 measures), showing hard links in the analysis, ARM64.
 - [ ] **P4-6 Ready-made baselines** (data; human runs the `mozu-baselines` job; ADR 0027; after P4-4)
   - Done when: baselines for the Windows Server builds and languages chosen at H1, built by P4-3 from new EC2 instances of license-included AMIs as published; each recorded (build, UBR, source, SHA-256) in `docs/research/baseline-poc.md`; outside-baseline share on a used instance of each build recorded.
   - Out of scope: client editions (Windows 10/11; product.md §4), Windows Update before collection.
@@ -305,91 +292,34 @@ Track B: baseline
 - [ ] **P4-6b Re-measure Simulated-Case-1** (measurement; viewer-review.md R-1; after P4-4)
   - Done when: the outside-baseline share in the window on Simulated-Case-1, with a baseline of its edition built by P4-3, is re-measured against the < 5 % target and recorded in `docs/research/baseline-poc.md`.
   - Out of scope: changing rules or normalization from the result (a new item).
-- [ ] **P4-7 Baseline build CI** (`.github/workflows` or the `mozu-baselines` repo per ADR P4-0a)
-  - Done when: from the stored collections, CI rebuilds every baseline and checks the result byte-identical to the released file; a baseline release lists build, UBR and SHA-256.
-  - Out of scope: building the VMs in CI (GitHub runners are Server only).
-  - Human steps: create the repo or release, store the collections.
-
-Track C: detection
-- [ ] **P4-8 Correlations in `sigma` and `detect`** (ADR P4-0c; M6)
-  - Done when: `event_count` and `temporal_ordered` rules load and fire on USN events; other correlation types are skipped with `correlation type not supported: …`; a correlation whose base rule is skipped is skipped too; findings carry the correlation's id, title and level; tests with synthetic journals (threshold reached, not reached, out of order, timespan edge); output byte-identical across runs. Changes the expectation of `correlation_and_filter_documents_are_skipped_but_the_rules_beside_them_load` (H5, approved with this item).
-  - Out of scope: filter rules, `value_count` and other types, new fields.
-- [ ] **P4-9 Own correlation rules** (`testdata/rules`; ADR 0016, ADR 0019; product.md P1, primary user = ransomware responder)
-  - Done when: 2–3 generic correlation rules, list and levels approved at H1; candidates: many files renamed to one new extension in a short time, many deletes in one folder in a short time, `.evtx` delete followed by Prefetch delete. Each has an e2e test and a near-miss; per-rule counts on the 12 local hosts in the hand-over (0 expected on hosts without ransomware).
-  - Out of scope: product names, thresholds per host.
-- [ ] **P4-10 Rule YAML as evidence** (`sigma`, `report`; ADR 0023, if accepted)
-  - Done when: as ADR 0023's Consequences; the detail pane shows the matched rule's YAML; the rule text escapes control characters except line breaks and tabs (attacker-name tests still pass); output byte-identical across runs.
-  - Out of scope: en/ja rule texts, `explain/` texts.
-- [ ] **P4-11 Owner SID from `$Secure:$SDS`** (new crate `sds-parse` or `mft-parse`, decided at H1; `analyze`, `report`; product.md §6)
-  - Done when: `$SI` `security_id` → `$SDS` entry → owner SID; well-known SIDs get their name (`S-1-5-18` SYSTEM, `S-1-5-32-544` Administrators); the owner is a fact (CSV/JSONL column `owner`, HTML detail) and never orders findings; `$SDS` absent → empty; corrupt entries → `Diagnostic`; proptest no-panic and a fuzz target.
-  - Out of scope: DACLs, resolving domain SIDs to names, a Sigma field for the owner.
-- [ ] **P4-24 Folder rule candidates: measure** (measurement; draft rules stay outside the repo; [research/abused-folders.md](research/abused-folders.md); product.md P1)
-  - Done when: draft rules for abused-folders.md F1–F5, F7, F10 and F6 (file form) run with `--rules` from outside the repo on the 12 local hosts and an Atomic Red Team sample; per candidate the matching files, parent directory, extension, `$MFT`/USN origin and USN operation are recorded in abused-folders.md; for F2, whether a rule can select USN-created rows only is shown by a test or recorded as not possible; each candidate ends as "propose a rule and level at a later H1" or "drop".
-  - Out of scope: committing rules, directory events, DACLs, changing existing rules (F8 and F10 stay H5).
-  - Status (2026-11-08): the 12-host part is recorded in abused-folders.md § Measurement; the Atomic Red Team sample is open (T1547.001, T1053.005, T1543.003, T1564.001, T1036.005, T1074.001 on a Win11 VM).
-- [ ] **P4-25 HijackLibs as `unexpected_location`** (`detect`, `analyze`; [ADR 0006](adr/0006-gpl-reference-data.md); [research/community-knowledge.md](research/community-knowledge.md))
-  - Done when: the import is approved (H2); HijackLibs is pinned to an upstream commit with its license and a `NOTICE` entry; a `.dll` whose name is listed and whose path is not one of its expected locations is also emitted under `service: unexpected_location` (architecture.md updated); one generic rule (no names) with an e2e test and a near-miss; per-host counts on the 12 local hosts in the hand-over; output byte-identical across runs.
-  - Out of scope: LOLBAS, winbindex, LOLDrivers (needs its own ADR: ADR 0019 boundary), pairing with vulnerable executables, fetching the data at run time.
 
 Track D: report
 - [ ] **P4-12 One item per file in Findings** (`report`; ADR P4-0d; viewer-review.md U1, U2)
   - Done when: per the ADR; the time cell names its source (`$SI created`, `$FN created`, `USN <reason>`); a rename item shows the old path (U4); desktop6 high items drop from 62 to the file count (hand-over). H5: Summary count expectations change, approved with this item. CSV/JSONL unchanged; output byte-identical across runs.
   - Out of scope: File detail, Outside-baseline.
-- [ ] **P4-13 File detail** (`mft-parse`, `analyze`, `report`; product.md §6; viewer-review.md U3, H4, H5, H8, H9)
-  - Done when: from a Findings or Outside-baseline row, a detail view shows: path and state, matched rules (P4-10), all `$SI`/`$FN` times (M/A/C/E), size, owner (P4-11), ADS, hints as sentences (U8), the file's USN lifecycle in order, `$MFT` entry and sequence, and "what NTFS cannot tell" (product.md §1). Kept in the URL hash. JS tests for opening, hash round trip and lifecycle order.
-  - Out of scope: resident data content, hex view.
-- [ ] **P4-14 Timeline** (`report`; product.md §6; viewer-review.md H3)
-  - Done when: a Timeline tab lists in-window USN events and `$MFT` times of finding and outside-baseline files by time; a row offers "± 5 min" around its time; the pivot is in the URL hash; same virtual scroll and performance as P2-9c (1 M rows, ≤ 200 ms filter).
-  - Out of scope: a time zone switch, the activity sparkline, a "same folder" pivot (the search does it).
-- [ ] **P4-15 Outside-baseline by directory** (`report`; viewer-review.md H2; product.md P7)
-  - Done when: the top-most directories not in the baseline are listed with file count and first created time, in an explicit order (first created, then path); clicking one filters the list; rows show deleted, MFT-only/USN-only, hints and `$FN` created (H8); on desktop6 the three remote-access tool folders are on the first screen (hand-over).
-  - Out of scope: ranking by count, product names, the privilege grouping (removed from product.md: a path does not show write access, [research/abused-folders.md](research/abused-folders.md)).
 - [ ] **P4-16 Summary guidance** (`report`; product.md §6)
-  - Done when: OS build (P4-5), baseline used and its metadata, key events (critical/high files, deleted `.evtx`) and "what this report cannot tell you" are shown; no scores or rankings.
-  - Out of scope: the sparkline, new counts.
-- [ ] **P4-17 en/ja** (`report`, `cli`; M8)
-  - Done when: `--lang en|ja` selects the viewer's UI text (labels, warnings, fact sentences, "what NTFS cannot tell"); one table of strings in `viewer.js`, a JS test that every key exists in both languages; default `en`; output byte-identical per language. Rule titles and YAML stay as written.
-  - Out of scope: CSV/JSONL headers, translating rules, a language switch inside the report.
-- [ ] **P4-18 Findings JSONL for Hayabusa/Takajo** (`report`, `cli`; ADR P4-0e; M9)
-  - Done when: `--findings-jsonl` writes the ADR's fields, one finding per line, level → time; a sample loads in Takajo and merges with a Hayabusa timeline (checked by the human); atomic write and overwrite checks as P1-7; byte-identical across runs.
-  - Out of scope: Hayabusa CSV profiles, changing `--csv`/`--jsonl`.
+  - Done when: baseline used, key events (critical/high files, deleted `.evtx`) and "what this report cannot tell you" are shown; no scores or rankings.
+  - Out of scope: new counts, OS build, baseline metadata.
 - [x] **P4-22 Report branding** (`report`; product.md P6: a shared report is recognizable as mozu output)
   - Done when: the header shows the mozu mark (inline SVG of `docs/images/mozu-mark.svg`'s paths on a white disc, no other elements, ≤ 12 KiB), the name "Mozu" and "NTFS triage report"; the page title starts with "Mozu"; navy (`#012551`) is the accent in light mode and a light navy in dark mode (name, line under the header, selected tab), and the header background (`--head`) is tinted navy; the mark stays visible on a dark page; severity colors, CSP, `viewer.js` and CSV/JSONL unchanged; output byte-identical across runs.
-  - Out of scope: favicon, layout changes beyond the header, the README logo, en/ja (P4-17).
+  - Out of scope: favicon, layout changes beyond the header, the README logo, en/ja.
 - [x] **P4-23 Report favicon** (`report`; product.md P6: tabs of several open reports are recognizable)
   - Done when: `<head>` has exactly one `<link rel="icon" href="data:image/svg+xml;base64,…">` with a simplified mark (no waves or stamens; `svg`, `circle` and `path` only; ≤ 2 KiB of Base64); the CSP gains only `img-src data:`; the page has no other `href=`; the icon shows in a Chrome and a Firefox tab (checked by the human); output byte-identical across runs.
   - Out of scope: PNG/ICO sizes, the header mark, the README.
 
 Track E: measurement and gate
-- [ ] **P4-19 Accuracy measurement** (`xtask`; ADR P4-0f)
-  - Done when: `xtask accuracy` as in the ADR, with unit tests on synthetic labels; results per corpus host recorded in `docs/research/accuracy.md` against the ≥ 80 % target, with each missed label explained (no evidence-derived names beyond what the ADR allows); per-rule hit counts on the clean instances of P4-6 and the local hosts, as the measured input for ADR 0016 levels (statistics stay in this record, never in the report).
-  - Out of scope: tuning rules inside this item (follow-up items name the gap).
 - [ ] **P4-20 Performance with `$J`** (`xtask`; extends P1-6)
   - Done when: the synthetic generator also writes a 32 MB `$J`; `mozu analyze` on 1 GB `$MFT` + 32 MB `$J` with all own rules and a baseline is ≤ 1 min and ≤ 2 GB peak RSS on the Mac, recorded in `docs/research/baseline-poc.md`.
   - Out of scope: optimization beyond the target.
 - [ ] **P4-21 User manual** (`docs/`; product.md §4 "using only the manual")
-  - Done when: one page in en and ja: download, `mozu collect` on the client, `mozu analyze` with `--baseline auto`, reading the report, next steps, including two `jq` recipes over `--jsonl`: the paths to hand to a content scanner (YARA, THOR, Velociraptor) and stacking several hosts by path; README and usecases.md link it and drop what it replaces.
+  - Done when: one page: download, `mozu collect` on the client, `mozu analyze` with `--baseline <file>`, reading the report, next steps; README and usecases.md link it and drop what it replaces.
   - Out of scope: developer docs.
 - [ ] **P4-P Prune before the gate** (all crates; AGENTS.md)
-  - Done when: every feature, `pub` item, CLI flag, report row and output field is listed with the need or test that justifies it; those without one are removed after human approval. Candidates: merging `public_executable` and `public_script_or_archive` (same folder and level, [research/abused-folders.md](research/abused-folders.md)), `--mask-users`, `mozu rules list`, `mozu baseline list|update`, `mozu rules update` from product.md §5 (not built unless an item needs them), `-i <$MFT> --usn` vs directory input.
+  - Done when: every feature, `pub` item, CLI flag, report row and output field is listed with the need or test that justifies it; those without one are removed after human approval. Candidates: merging `public_executable` and `public_script_or_archive` (same folder and level, [research/abused-folders.md](research/abused-folders.md)).
   - Out of scope: adding anything.
 - [ ] **P4-G Gate material**
-  - Done when: each product.md §4 criterion has a measured value with its source (P3-G, P4-4/P4-6, P4-19, P4-20); usability session plan for ≥ 3 non-experts with the manual (as `research/phase2-gate.md`). The human runs the sessions and ticks the gate.
+  - Done when: each product.md §4 criterion has a measured value with its source (P3-G, P4-6, P4-6b, P4-20); usability session plan for ≥ 3 non-experts with the manual (as `research/phase2-gate.md`). The human runs the sessions and ticks the gate.
   - Out of scope: optimization beyond the gate.
-
-## After the MVP (candidates, not scheduled)
-
-Not plan items yet: each becomes one only with an H1 plan (and an ADR where marked) after the Phase 4 gate. Source: [research/related-work.md](research/related-work.md), [research/concept-review.md](research/concept-review.md).
-
-| Candidate | Need | Decision first |
-|---|---|---|
-| Reference-data facts: LOLBAS name outside its `Full_Path`, HijackLibs DLL outside `ExpectedLocations` (and next to a vulnerable `.exe`), LOLDrivers driver name; rules stay generic | P4, P7 | ADR (ADR 0006 data at runtime; ADR 0019 holds) |
-| `value_count` correlations: one file name created in many folders (ransom note); needs `FileName` and `ParentDirectory` fields | P1 | ADR P4-0c revisited |
-| `Zone.Identifier` `HostUrl`/`ReferrerUrl` as a fact (resident ADS) | P4 | H5 (P2-7 put it out of scope) |
-| Follow-up manifest: one row per candidate file with fixed check identifiers | P4 | Only if the P4-21 `jq` recipe proves insufficient (one way to do a thing) |
-| LOLRMM as a label in File detail and RMM log-write times from USN (`DATA_*`) | P1, P4 | ADR for the `tool-rules` repo (ADR 0019) |
-
-Rejected: YARA in the binary, runtime outlier or rarity scores, importing signature-base filename IOCs (related-work.md).
 
 ## Risks
 
@@ -402,5 +332,4 @@ Rejected: YARA in the binary, runtime outlier or rarity scores, importing signat
 | Drift from ported `ntfs-core` code | Record source commit in `NOTICE`; review upstream periodically |
 | Build or language cannot be inferred from `$MFT` (ADR P4-0b) | `--baseline <file>` with the Summary warning (`meta.json` has no build or language, ADR 0024) |
 | Updated-image baselines still leave > 5 % outside | More normalization (P4-4); revisit the target with the measurement, as in Phase 1 |
-| No client Windows in CI | Baseline VMs and collector checks on the maintainer's VM; CI only rebuilds from stored collections |
-| `rsigma-eval` correlations behave differently from Hayabusa | Synthetic journal tests in P4-8; pin the version |
+| No client Windows in CI | Baseline VMs and collector checks on the maintainer's VM |

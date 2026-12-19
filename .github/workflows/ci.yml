@@ -106,6 +106,25 @@ jobs:
           Move-Item c.zip out\collect.zip
           "zip: $((Get-Item out\collect.zip).Length) bytes"
           $meta | ConvertTo-Json -Depth 3
+      # P4-4a: ADR 0028 reads the build from amd64_ folders, so not on ARM64.
+      - name: Build a baseline from the collection, analyze with it
+        if: matrix.os != 'windows-11-arm'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($f in 'a.fst', 'b.fst') {
+            .\target\release\mozu.exe baseline build --mft out\collect.zip -o $f
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          if ((Get-FileHash a.fst).Hash -ne (Get-FileHash b.fst).Hash) { throw 'two builds differ' }
+          # ADR 0027: the header length is a u32 at byte 16, the JSON header starts at byte 20.
+          $bytes = [IO.File]::ReadAllBytes("$PWD\a.fst")
+          $json = [Text.Encoding]::UTF8.GetString($bytes, 20, [BitConverter]::ToUInt32($bytes, 16))
+          $json
+          $build = [Environment]::OSVersion.Version.Build
+          if (($json | ConvertFrom-Json).build -ne $build) { throw "the runner's OS build is $build" }
+          .\target\release\mozu.exe analyze -i out\collect.zip --baseline a.fst --rules testdata\rules -o b.html
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       # Hundreds of MB per OS: upload only on a manual run.
       - if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

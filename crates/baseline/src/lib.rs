@@ -88,6 +88,11 @@ impl Builder {
         self.keys.extend(normalize::key(segments));
     }
 
+    /// Any path of a file of the install (a file has one per hard link); it only tells facts.
+    pub fn add_link(&mut self, segments: &[&[u16]]) {
+        self.facts.add_file(segments);
+    }
+
     /// Writes the baseline file; fails when the input did not show a header fact.
     pub fn write(self, mut out: impl Write) -> Result<(), Error> {
         let header = serde_json::to_vec(&self.facts.header()?)?;
@@ -150,7 +155,7 @@ impl Baseline {
             .and_then(|len| PREFIX_LEN.checked_add(len))
             .filter(|&start| start <= file.len())
             .ok_or(Error::NotABaseline)?;
-        // Checked now, kept by P4-5 (`--baseline auto`).
+        // Only checked: the analysis does not use the header.
         serde_json::from_slice::<facts::Header>(file.get(PREFIX_LEN..start).unwrap_or_default())?;
         file.drain(..start);
         let keys = fst::Set::new(file)?;
