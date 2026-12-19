@@ -3055,6 +3055,15 @@ fn an_mft_entry_with_an_unsupported_method_is_refused() -> TestResult {
 /// A `$MFT` with the ADR 0028 facts (edition, kernel, language), an in-use `\Windows\a.exe`, a
 /// and a deleted `\Windows\b.exe`.
 fn header_facts_mft() -> Vec<u8> {
+    header_facts_mft_with_mui(true, &[EN_US])
+}
+
+/// Entries of `header_facts_mft`: `\Windows\System32\en-US` and the kernel's `WinSxS` folder.
+const EN_US: u64 = 14;
+const KERNEL_FOLDER: u64 = 13;
+
+/// `header_facts_mft` with one name (hard link) for `x.dll.mui` per entry in `mui_parents`.
+fn header_facts_mft_with_mui(mui_in_use: bool, mui_parents: &[u64]) -> Vec<u8> {
     let at = |parent: u64| parent | (1 << 48);
     let attrs = |parent: u64, name: &str| {
         vec![
@@ -3085,8 +3094,6 @@ fn header_facts_mft() -> Vec<u8> {
             true,
         ),
         (14, 7, "en-US", true),
-        (15, 14, "x.dll.mui", false),
-        (16, 6, "a.exe", false),
     ] {
         mft.extend(if is_dir {
             dir(entry, parent, name)
@@ -3094,8 +3101,95 @@ fn header_facts_mft() -> Vec<u8> {
             file(entry, parent, name)
         });
     }
+    let mut mui = vec![standard_information()];
+    mui.extend(
+        mui_parents
+            .iter()
+            .map(|&parent| file_name_with(at(parent), &u16s("x.dll.mui"), 1, 0)),
+    );
+    mft.extend(record(1024, mui_in_use, 15, &mui));
+    mft.extend(file(16, 6, "a.exe"));
     mft.extend(record(1024, false, 17, &attrs(6, "b.exe")));
     mft
+}
+
+#[test]
+fn a_mui_file_linked_from_winsxs_first_still_tells_the_language() -> TestResult {
+    let dir = scratch("a_mui_file_linked_from_winsxs_first_still_tells_the_language")?;
+    let (mft, index) = (dir.join("MFT"), dir.join("b.fst"));
+    std::fs::write(
+        &mft,
+        header_facts_mft_with_mui(true, &[KERNEL_FOLDER, EN_US]),
+    )?;
+
+    let built = baseline_build(&["--mft".as_ref(), mft.as_os_str()], &index)?;
+
+    assert_eq!(String::from_utf8(built.stderr)?, "");
+    let file = std::fs::read(&index)?;
+    assert!(String::from_utf8_lossy(&file).contains(r#""language":["en-US"]"#));
+    Ok(())
+}
+
+#[test]
+fn only_resolvable_names_of_in_use_mui_files_tell_the_language() -> TestResult {
+    let dir = scratch("only_resolvable_names_of_in_use_mui_files_tell_the_language")?;
+    let (mft, out) = (dir.join("MFT"), dir.join("b.fst"));
+    let missing = 99;
+    for (in_use, parents, found) in [
+        (true, [missing, EN_US], true),
+        (true, [KERNEL_FOLDER, missing], false),
+        (false, [KERNEL_FOLDER, EN_US], false),
+    ] {
+        std::fs::write(&mft, header_facts_mft_with_mui(in_use, &parents))?;
+
+        let built = baseline_build(&["--mft".as_ref(), mft.as_os_str()], &out)?;
+
+        let stderr = String::from_utf8(built.stderr)?;
+        assert_eq!(
+            built.status.success(),
+            found,
+            "{in_use} {parents:?}: {stderr}"
+        );
+        assert_eq!(
+            stderr.contains("does not show the Windows language"),
+            !found,
+            "{stderr}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn only_the_shown_path_of_a_hard_linked_file_is_in_the_baseline() -> TestResult {
+    let dir = scratch("only_the_shown_path_of_a_hard_linked_file_is_in_the_baseline")?;
+    let (mft, index, csv) = (dir.join("MFT"), dir.join("b.fst"), dir.join("out.csv"));
+    std::fs::write(
+        &mft,
+        header_facts_mft_with_mui(true, &[KERNEL_FOLDER, EN_US]),
+    )?;
+    let built = baseline_build(&["--mft".as_ref(), mft.as_os_str()], &index)?;
+    assert!(built.status.success());
+
+    for (shown, expected) in [(KERNEL_FOLDER, "standard"), (EN_US, "outside")] {
+        std::fs::write(&mft, header_facts_mft_with_mui(true, &[shown]))?;
+        let analyzed = tool()
+            .args(["analyze", "-i"])
+            .arg(&mft)
+            .arg("--baseline")
+            .arg(&index)
+            .arg("--csv")
+            .arg(&csv)
+            .status()?;
+
+        assert!(analyzed.success());
+        let status: Vec<String> = csv_rows(&std::fs::read_to_string(&csv)?)
+            .iter()
+            .filter(|r| r[3] == "x.dll.mui")
+            .map(|r| r[6].clone())
+            .collect();
+        assert_eq!(status, [expected]);
+    }
+    Ok(())
 }
 
 /// Runs `baseline build` with `args` and `-o <out>`; returns its output.

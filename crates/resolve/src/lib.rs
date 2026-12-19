@@ -80,11 +80,24 @@ impl<'a> Resolver<'a> {
         if !entry.in_use && entry.file_ref.entry() == ROOT {
             return Resolution::Unknown; // the root slot holds no usable record
         }
+        if entry.file_ref.entry() == ROOT {
+            return Resolution::Resolved(Vec::new());
+        }
+        chosen_name(&entry.names).map_or(Resolution::Unknown, |name| self.path_of(name))
+    }
+
+    /// The path of each of `entry`'s names (hard links), in attribute order.
+    pub fn paths(&self, entry: &'a Entry) -> impl Iterator<Item = Resolution<'a>> {
+        entry.names.iter().map(|name| self.path_of(name))
+    }
+
+    /// The path that ends in `name`.
+    fn path_of(&self, name: &'a FileName) -> Resolution<'a> {
         let mut segments = Vec::new();
         let mut units = 0usize;
-        let mut current = entry;
-        while current.file_ref.entry() != ROOT {
-            let Some((name, parent)) = self.step(current) else {
+        let mut current = Some(name);
+        while let Some(name) = current {
+            let Some(parent) = self.parent(name) else {
                 return Resolution::Unknown;
             };
             units += 1 + name.name.units().len(); // `\` + name
@@ -92,10 +105,14 @@ impl<'a> Resolver<'a> {
                 return Resolution::Unknown;
             }
             segments.push(&name.name);
-            current = &self.entries[parent];
+            let directory = &self.entries[parent];
+            if directory.file_ref.entry() == ROOT {
+                segments.reverse();
+                return Resolution::Resolved(segments);
+            }
+            current = chosen_name(&directory.names);
         }
-        segments.reverse();
-        Resolution::Resolved(segments)
+        Resolution::Unknown
     }
 
     /// For each USN record, the directory its parent reference pointed to when it was written;
@@ -153,15 +170,13 @@ impl<'a> Resolver<'a> {
         paths
     }
 
-    /// The chosen name and the position of its parent, if that parent is the same, live record.
-    fn step(&self, entry: &'a Entry) -> Option<(&'a FileName, usize)> {
-        let name = chosen_name(&entry.names)?;
+    /// The position of the parent of `name`, if that parent is the same, live record.
+    fn parent(&self, name: &FileName) -> Option<usize> {
         let position = (*self
             .by_number
             .get(usize::try_from(name.parent.entry()).ok()?)?)?;
         let parent = self.entries.get(position)?;
-        (parent.in_use && parent.file_ref.sequence() == name.parent.sequence())
-            .then_some((name, position))
+        (parent.in_use && parent.file_ref.sequence() == name.parent.sequence()).then_some(position)
     }
 
     /// One pass over all entries: each is visited once, so cycles cost O(n), not O(n²).
@@ -187,8 +202,8 @@ impl<'a> Resolver<'a> {
                 if self.entries[current].file_ref.entry() == ROOT {
                     break true;
                 }
-                match self.step(&self.entries[current]) {
-                    Some((_, parent)) => current = parent,
+                match chosen_name(&self.entries[current].names).and_then(|n| self.parent(n)) {
+                    Some(parent) => current = parent,
                     None => break false,
                 }
             };
@@ -360,6 +375,24 @@ mod tests {
                 "System32".to_string(),
                 "cmd.exe".to_string()
             ])
+        );
+    }
+
+    #[test]
+    fn each_name_of_a_hard_linked_file_has_its_own_path() {
+        let entries = [
+            entry(ROOT, 5, &[(".", ROOT, 5)]),
+            entry(30, 1, &[("a", ROOT, 5)]),
+            entry(31, 1, &[("b", ROOT, 5)]),
+            entry(99, 1, &[("x", 30, 1), ("stale", 31, 2), ("y", 31, 1)]),
+        ];
+
+        let resolver = Resolver::new(&entries);
+
+        let paths: Vec<_> = resolver.paths(&entries[3]).map(|p| p.path_text()).collect();
+        assert_eq!(
+            paths,
+            [Some(r"\a\x".to_string()), None, Some(r"\b\y".to_string())]
         );
     }
 

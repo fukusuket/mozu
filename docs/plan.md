@@ -248,7 +248,7 @@ Item numbers missing below were dropped on 2026-12-19 to keep the tool simple; `
 | Track | Items | Product |
 |---|---|---|
 | A Input | P4-1 | M2 |
-| B Baseline | ADR P4-0a, ADR P4-0b, P4-3, P4-4, P4-4a, P4-6, P4-6b | M5 |
+| B Baseline | ADR P4-0a, ADR P4-0b, P4-3, P4-4, P4-4a, P4-4b, P4-6, P4-6b | M5 |
 | D Report | ADR P4-0d, P4-12, P4-16, P4-22, P4-23 | M8 |
 | E Gate | P4-20, P4-21, P4-P, P4-G | §4 criteria |
 
@@ -282,6 +282,9 @@ Track B: baseline
   - Done when: on `windows-2022` and `windows-2025`, the `collect-windows` job builds a baseline from its `mozu collect` zip twice with the same SHA-256; the header's build equals the runner's OS build (edition, UBR and language are printed); `analyze --baseline` loads the file; zizmor passes and both jobs are green.
   - Out of scope: `windows-11-arm` (ADR 0028 reads `amd64_` folders only), checking the UBR, publishing the file (a runner image is not a clean install), outside-baseline shares (P4-6).
   - Human steps: push the branch and check the two jobs.
+- [ ] **P4-4b Language from hard-linked `.mui` files** (`resolve`, `baseline`, `cli`; ADR 0028; found by P4-4a: on real Server 2022 and 2025 runners `baseline build --mft` finds no language)
+  - Done when: `baseline build --mft` takes the language from every name of an in-use file, not only the shown one, so a `.mui` file named first under `WinSxS` and then under `System32\<ll-CC>` counts; a name whose parents do not resolve and a file not in use do not count; the baseline's keys are unchanged; the two P4-4a jobs pass. New `pub` items: `resolve::Resolver::paths`, `baseline::Builder::add_link`.
+  - Out of scope: hard links as baseline keys (ADR 0027; judge by the share P4-6 measures), showing hard links in the analysis, ARM64.
 - [ ] **P4-6 Ready-made baselines** (data; human runs the `mozu-baselines` job; ADR 0027; after P4-4)
   - Done when: baselines for the Windows Server builds and languages chosen at H1, built by P4-3 from new EC2 instances of license-included AMIs as published; each recorded (build, UBR, source, SHA-256) in `docs/research/baseline-poc.md`; outside-baseline share on a used instance of each build recorded.
   - Out of scope: client editions (Windows 10/11; product.md §4), Windows Update before collection.
