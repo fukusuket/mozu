@@ -89,9 +89,9 @@ Keep in mind:
 - Files built by an older mozu are refused; rebuild them.
 - A VWR export can miss files. "Outside baseline" is a lead, not evidence of compromise.
 
-Ready-made baselines and `--baseline auto` come in Phase 4.
+Ready-made Windows Server baselines come in Phase 4.
 
 ## Not covered
 
 - From NTFS metadata: creating user or process, execution, file content, activity older than the USN journal ([product.md §1](product.md#1-problem)).
-- Not built yet: collection directory input, Timeline and File detail screens, correlation rules, en/ja ([plan.md](plan.md) Phase 4).
+- Not planned: collection directory input, Timeline and File detail screens, correlation rules, Japanese UI ([product.md §4](product.md#4-mvp)).

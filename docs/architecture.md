@@ -23,7 +23,7 @@ entries + USN ─► resolve (paths, Rewind) ─► baseline lookup, facts, fold
 rows ─► CSV / JSONL / HTML (+ skipped-rules lists), each written atomically
 ```
 
-`mozu collect` (Windows) writes the zip below; `analyze` reads the extracted files until zip and collection-directory input (Phase 4).
+`mozu collect` (Windows) writes the zip below; `analyze` reads it directly, or takes the extracted files.
 
 ```
 [collect] raw volume → $MFT, $J, $Boot, $SDS, meta.json → collection.zip
@@ -155,7 +155,5 @@ All crates below are implemented. `report`'s viewer (`viewer.js`) is plain JS te
 | `collector` | Live volume → zip of `$MFT`, `$J` (stored extents), `$Boot`, `$SDS`, `meta.json` (ADR 0024); the volume reader is Windows only | ntfs-types | `ntfs-reader` `=0.6.0` (ADR 0005), `rawzip`, `flate2`, `serde_json` |
 | `cli` | `analyze`, `collect`, `baseline build`; time-window parsing, atomic outputs | analyze, baseline, collector (Windows), detect, mft-parse, ntfs-types, report, resolve, sigma, usn-parse | `clap`, `anyhow`, `rawzip`, `flate2` (zip input, ADR 0024) |
 | `xtask` | Deterministic synthetic `$MFT` for gate measurements | — | — |
-
-Phase 4 may add the `baseline` and `rules` CLI surfaces of product.md §5.
 
 Repository plan: this one (code, AGPL-3.0); `mozu-rules` (Sigma rules + `explain/{en,ja}/`, DRL 1.1); `mozu-baselines` (fst files + generation CI). The current implementation in this repository does not consume the latter two yet.

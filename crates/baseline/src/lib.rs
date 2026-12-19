@@ -150,7 +150,7 @@ impl Baseline {
             .and_then(|len| PREFIX_LEN.checked_add(len))
             .filter(|&start| start <= file.len())
             .ok_or(Error::NotABaseline)?;
-        // Checked now, kept by P4-5 (`--baseline auto`).
+        // Only checked: the analysis does not use the header.
         serde_json::from_slice::<facts::Header>(file.get(PREFIX_LEN..start).unwrap_or_default())?;
         file.drain(..start);
         let keys = fst::Set::new(file)?;
