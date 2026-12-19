@@ -248,7 +248,7 @@ Item numbers missing below were dropped on 2026-12-19 to keep the tool simple; `
 | Track | Items | Product |
 |---|---|---|
 | A Input | P4-1 | M2 |
-| B Baseline | ADR P4-0a, ADR P4-0b, P4-3, P4-4, P4-6, P4-6b | M5 |
+| B Baseline | ADR P4-0a, ADR P4-0b, P4-3, P4-4, P4-4a, P4-6, P4-6b | M5 |
 | D Report | ADR P4-0d, P4-12, P4-16, P4-22, P4-23 | M8 |
 | E Gate | P4-20, P4-21, P4-P, P4-G | §4 criteria |
 
@@ -278,6 +278,10 @@ Track B: baseline
 - [x] **P4-4 Normalization for updated images** (`baseline`; viewer-review.md R-1)
   - Done when: a Defender platform folder (`4.18.24090.11-0`: a rule 4 version with a `-<number>` suffix) normalizes to the version placeholder, with look-alike names that must not; WindowsApps package and Edge version folders, which rule 4 already covers, each have a unit test that shows it; normalization version bumped (old baselines refused).
   - Out of scope: rule exclusions for the VC++ runtime (judge them by the baseline, not by rules); new rules for WindowsApps or Edge; measuring the outside-baseline share (P4-6, P4-6b).
+- [ ] **P4-4a Baseline from a real collection in CI** (`.github/workflows/ci.yml`; ADR 0027, ADR 0028; after P4-4, before the release that P4-6 uses; M5)
+  - Done when: on `windows-2022` and `windows-2025`, the `collect-windows` job builds a baseline from its `mozu collect` zip twice with the same SHA-256; the header's build equals the runner's OS build (edition, UBR and language are printed); `analyze --baseline` loads the file; zizmor passes and both jobs are green.
+  - Out of scope: `windows-11-arm` (ADR 0028 reads `amd64_` folders only), checking the UBR, publishing the file (a runner image is not a clean install), outside-baseline shares (P4-6).
+  - Human steps: push the branch and check the two jobs.
 - [ ] **P4-6 Ready-made baselines** (data; human runs the `mozu-baselines` job; ADR 0027; after P4-4)
   - Done when: baselines for the Windows Server builds and languages chosen at H1, built by P4-3 from new EC2 instances of license-included AMIs as published; each recorded (build, UBR, source, SHA-256) in `docs/research/baseline-poc.md`; outside-baseline share on a used instance of each build recorded.
   - Out of scope: client editions (Windows 10/11; product.md §4), Windows Update before collection.
